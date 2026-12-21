@@ -21,6 +21,8 @@ Diese Anleitung beschreibt die App aus Nutzersicht: Einrichtung, die sechs Tabs 
 
 ## Erster Start
 
+**Installieren und aktualisieren:** APK auf dem Handy antippen und „Installation aus unbekannten Quellen“ erlauben. Neue Versionen einfach über die alte installieren, die Daten bleiben erhalten.
+
 1. **Benachrichtigungen erlauben.** Ab Android 13 fragt die App beim Start danach. Ohne diese Erlaubnis gibt es keine Termin-Erinnerungen und keine Hinweise vom Agenten. Nachträglich: *Einstellungen → Apps → Tellday → Benachrichtigungen*.
 2. **KI-Schnittstelle einrichten.** Der Dialog „Neue KI-Schnittstelle“ öffnet sich automatisch, sobald du das erste Mal den Chat-Tab antippst. Nach „Speichern“ und „Fertig“ wählst du das Modell. Später findest du alles im Chat-Tab unter **⋮ → KI-Schnittstellen**.
 

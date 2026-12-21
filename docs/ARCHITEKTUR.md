@@ -38,14 +38,15 @@ Technische Dokumentation für Entwickler: Aufbau des Codes, Datenfluss, Datenhal
 | [`MainActivity.kt`](../app/src/main/java/app/planer/MainActivity.kt) | Activity, Theme, Navigation und alle Tabs/Dialoge (Compose) |
 | [`Store.kt`](../app/src/main/java/app/planer/Store.kt) | SQLite-Zugriff, Validierung, Änderungszähler für die UI, Übungskatalog, Rückgängig, Serien (`occurrences`, `agenda`) |
 | [`Agent.kt`](../app/src/main/java/app/planer/Agent.kt) | Chatverlauf, Agent-Schleife, Tool-Definitionen (`TOOLS`), Tool-Ausführung, HTTP, Websuche, Seitenabruf, Bilder, Dateien/PDF |
-| [`Notify.kt`](../app/src/main/java/app/planer/Notify.kt) | `initApp()`, Benachrichtigungen, Planung der Erinnerungen, `AlarmReceiver` (Alarm und Geräteneustart) |
+| [`Notify.kt`](../app/src/main/java/app/planer/Notify.kt) | `initApp()`, Benachrichtigungen, Planung der Erinnerungen, `AlarmReceiver` (Alarm, Neustart, neue Uhrzeit), `WorkService` (Vordergrunddienst) |
 | [`TodayWidget.kt`](../app/src/main/java/app/planer/TodayWidget.kt) | Widget für den Startbildschirm |
 | [`Markdown.kt`](../app/src/main/java/app/planer/Markdown.kt) | Markdown → `AnnotatedString` für Chat-Antworten |
 | [`Voice.kt`](../app/src/main/java/app/planer/Voice.kt) | Spracheingabe: Modell-Download mit SHA-256-Prüfung, Aufnahme (`AudioRecord`), Aufruf der nativen Erkennung |
 | [`cpp/voice.cpp`](../app/src/main/cpp/voice.cpp) | JNI-Brücke: `nativeInit` (CPU-Variante wählen), `nativeOpen`/`nativeClose` (Modell laden, freigeben), `nativeRun` (PCM → UTF-8-Text) |
 | [`cpp/CMakeLists.txt`](../app/src/main/cpp/CMakeLists.txt) | baut `libplaner_voice.so` aus voice.cpp + transcribe.cpp |
 | `cpp/transcribe.cpp/` | übernommene Engine (MIT), Stand in `VENDORED_FROM` |
-| [`AndroidManifest.xml`](../app/src/main/AndroidManifest.xml) | Berechtigungen, Activity, Receiver, Cleartext-Freigabe |
+| `assets/THIRD-PARTY-NOTICES.md` | Lizenztexte der fremden Bestandteile, landen in der APK |
+| [`AndroidManifest.xml`](../app/src/main/AndroidManifest.xml) | Berechtigungen, Activity, Receiver, Widget, Vordergrunddienst, Cleartext-Freigabe |
 
 ---
 
@@ -65,10 +66,10 @@ Technische Dokumentation für Entwickler: Aufbau des Codes, Datenfluss, Datenhal
                                             ──► search/fetch (Internet)          │
                                             ──► saveFile (MediaStore Download)   ▼
                                             ──► Notify.show                AlarmReceiver
-                                                                           ──► Notify.show
+                                                                           ──► initApp ──► Notify.sync
 ```
 
-**App-Start:** `MainActivity.onCreate` und `AlarmReceiver.onReceive` rufen `initApp(ctx)` auf. Das verschiebt Chats und Sprachmodell älterer Versionen aus dem Backup-Ordner, öffnet die Datenbank, lädt den Chatverlauf und verbindet `Store.onChange` mit `Notify.sync`. Beide Ladefunktionen tun beim zweiten Aufruf nichts, darum ist `initApp` beliebig oft aufrufbar.
+**App-Start:** `MainActivity.onCreate` und `AlarmReceiver.onReceive` rufen `initApp(ctx)` auf. Das verschiebt Chats und Sprachmodell älterer Versionen aus dem Backup-Ordner, öffnet die Datenbank, lädt den Chatverlauf verbindet `Store.onChange` mit `Notify.sync` und dem Widget und ruft `Notify.sync` auf. Beide Ladefunktionen tun beim zweiten Aufruf nichts, darum ist `initApp` beliebig oft aufrufbar.
 
 **Reaktivität:** `Store.version` ist ein `mutableIntStateOf`. Jede Änderung erhöht ihn. Die Composable-Hilfsfunktion `watch(kind)` liest ihn, abonniert damit Änderungen und gibt danach `Store.list(kind)` zurück. Ändert der Agent im Hintergrund etwas, aktualisiert sich der sichtbare Tab automatisch.
 
@@ -401,11 +402,22 @@ Keine Speicher- oder Foto-Berechtigung: `MediaStore.Downloads` und der Foto-Pick
 
 `StoreTest` und `AgentToolsTest` laufen mit **Robolectric**, weil `SQLiteDatabase` ein Android-API ist. Beim ersten Lauf lädt Robolectric einmalig die Android-Laufzeit (`android-all`) aus Maven Central.
 
-**Nicht automatisiert getestet** und nur manuell auf dem Gerät prüfbar: UI, echte LLM-Anbieter, die Live-Suche, Weiterleitungen beim Seitenabruf, PDF-Ausgabe, Bildverarbeitung, Alarme, Benachrichtigungen und die Spracheingabe (Aufnahme, Modell-Download, native Erkennung). Die native Bibliothek läuft nur auf Android, nicht in JVM-Tests.
+**Nicht automatisiert getestet** und nur manuell auf dem Gerät prüfbar: UI, echte LLM-Anbieter, die Live-Suche, Weiterleitungen beim Seitenabruf, PDF-Ausgabe, Bildverarbeitung, ob Android Alarme pünktlich auslöst, das Widget auf dem Startbildschirm und die Spracheingabe (Aufnahme, Modell-Download, native Erkennung). Die native Bibliothek läuft nur auf Android, nicht in JVM-Tests.
 
 ---
 
 ## Build und Abhängigkeiten
+
+**Voraussetzungen:** JDK 17, Android SDK mit Platform 35 und Build-Tools 35, dazu NDK 30.0.16248370 und CMake 3.22.1 für die Spracheingabe (lädt Gradle beim ersten Build selbst nach, wenn die SDK-Lizenzen akzeptiert sind). Liegt das SDK nicht am Standardort, gehört der Pfad als `sdk.dir=…` in `local.properties`. Gebaut wird für arm64 (Handys) und x86_64 (Emulator).
+
+```powershell
+.\gradlew.bat assembleRelease
+adb install -r app\build\outputs\apk\release\app-release.apk
+```
+
+`assembleDebug` baut eine Version zur Fehlersuche (größer und langsamer). Der erste Build dauert deutlich länger, weil er die Sprach-Engine für beide Architekturen kompiliert. Ihre Zwischendateien liegen in `~/.planer-cxx`, weil tiefe Projektpfade unter Windows sonst das 260-Zeichen-Limit sprengen.
+
+> **Schlüssel sichern:** Beide Versionen sind mit `~/.android/debug.keystore` signiert. Android nimmt Updates nur mit demselben Schlüssel an. Geht die Datei verloren, muss die App deinstalliert werden, und ihre Daten sind weg. Deshalb eine Kopie außerhalb des PCs aufbewahren.
 
 | Komponente | Version |
 |------------|---------|
@@ -420,7 +432,9 @@ Keine Speicher- oder Foto-Berechtigung: `MediaStore.Downloads` und der Foto-Pick
 | activity-compose | 1.9.3 |
 | Test: JUnit / Robolectric | 4.13.2 / 4.14.1 |
 
-Release-Build: signiert mit demselben Schlüssel wie der Debug-Build (`~/.android/debug.keystore`), damit sich beide übereinander installieren lassen. Der Code wird nicht verkleinert (R8 aus). Für den Play Store wäre ein eigener Schlüssel nötig.
+Release-Build: signiert mit demselben Schlüssel wie der Debug-Build (`~/.android/debug.keystore`), damit sich beide übereinander installieren lassen. Der Code wird nicht verkleinert (R8 aus). Der Schlüssel hat das Standardpasswort von Android. Für einen Verkauf oder den Play Store sollte ein eigener her, und zwar vor der ersten Weitergabe: Danach lässt er sich für installierte Apps nicht mehr einfach wechseln.
+
+**Lizenzen:** Eigene Teile stehen unter der PolyForm Strict License ([LICENSE.md](../LICENSE.md)), fremde unter ihrer eigenen ([NOTICE.md](../NOTICE.md)). Die Lizenztexte der fremden Teile liegen in `app/src/main/assets/THIRD-PARTY-NOTICES.md` und damit auch in jeder APK, denn MIT und Apache 2.0 verlangen sie bei der Weitergabe. Kommt eine Bibliothek oder ein Sprachmodell dazu, dort ergänzen.
 
 ---
 
