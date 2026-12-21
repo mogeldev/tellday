@@ -39,42 +39,78 @@ class AgentToolsTest {
         assertEquals(eventMillis(e)!! - 30 * 60_000L, alarm!!.triggerAtMs)
     }
 
-    @Test
-    fun onlyTheNextHundredRemindersGetAnAlarm() {
-        Store.onChange = {}
-        Store.load(File.createTempFile("many", ".db").apply { delete() })
-        val start = LocalDateTime.now().plusDays(1).withSecond(0).withNano(0)
-        for (i in 120 downTo 1) Store.add("calendar", JSONObject().put("title", "$i").put("start", start.plusDays(i.toLong()).toString()).put("remind_min", 0))
-        Notify.sync(app)
-        val alarms = shadowOf(app.getSystemService(AlarmManager::class.java)).scheduledAlarms
-        assertEquals(100, alarms.size)
-        val events = Store.list("calendar").map { eventMillis(it)!! }.sorted()
-        assertEquals(events.take(100), alarms.map { it.triggerAtMs }.sorted())
+    private val nm get() = shadowOf(app.getSystemService(NotificationManager::class.java))
+    private fun alarm() = shadowOf(app.getSystemService(AlarmManager::class.java)).scheduledAlarms.singleOrNull()?.triggerAtMs
+    private fun text(id: Int) = nm.getNotification(id)?.extras?.getString(Notification.EXTRA_TEXT)
+    private fun lastSync(t: LocalDateTime) = Agent.prefs(app).edit().putLong("reminded_until", millis(t)).commit()
+
+    /** Wie nach einem Prozessstart, mit leerer Datenbank. */
+    private fun start() {
+        Store.load(app.getDatabasePath("planer.db")) // dieselbe Datei öffnet initApp
+        initApp(app)
     }
 
     @Test
-    fun missedReminderIsShownAfterRebootButNotAfterTimezoneChange() {
-        Store.load(app.getDatabasePath("planer.db")) // dieselbe Datei öffnet initApp im Receiver
-        val soon = LocalDateTime.now().plusHours(1).withSecond(0).withNano(0)
-        Store.add("calendar", JSONObject().put("title", "verpasst").put("start", soon.toString()).put("remind_min", 120))
-        Store.add("calendar", JSONObject().put("title", "vorbei").put("start", soon.minusHours(3).toString()).put("remind_min", 10))
-        Store.add("calendar", JSONObject().put("title", "ohne Erinnerung").put("start", soon.toString()))
-        val shown = shadowOf(app.getSystemService(NotificationManager::class.java))
-        AlarmReceiver().onReceive(app, Intent(Intent.ACTION_TIMEZONE_CHANGED))
-        assertEquals(0, shown.size())
+    fun oneAlarmAlwaysWaitsForTheNextReminder() {
+        start()
+        assertNull(alarm())
+        val now = LocalDateTime.now().withSecond(0).withNano(0)
+        val late = Store.add("calendar", JSONObject().put("title", "spät").put("start", "${now.plusDays(9)}").put("remind_min", 0))
+        assertEquals(millis(now.plusDays(9)), alarm())
+        // Serie, die vor Wochen begann: der nächste Termin zählt
+        val series = Store.add("calendar", JSONObject().put("title", "Serie").put("start", "${now.minusWeeks(3).plusDays(2)}").put("repeat", "weekly").put("remind_min", 1440))
+        assertEquals(millis(now.plusDays(2)) - 86_400_000, alarm())
+        val task = Store.add("tasks", JSONObject().put("title", "Aufgabe").put("remind_at", "${now.plusHours(3)}"))
+        assertEquals(millis(now.plusHours(3)), alarm())
+        Store.update("tasks", task.getInt("id"), JSONObject().put("done", true)) // erledigt: keine Erinnerung mehr
+        assertEquals(millis(now.plusDays(2)) - 86_400_000, alarm())
+        Store.remove("calendar", series.getInt("id"))
+        Store.remove("calendar", late.getInt("id"))
+        assertNull(alarm())
+        assertEquals(0, nm.size())
+    }
+
+    @Test
+    fun missedRemindersComeExactlyOnce() {
+        start()
+        val now = LocalDateTime.now().withNano(0)
+        fun event(title: String, start: LocalDateTime, min: Int?) = Store.add("calendar", JSONObject().put("title", title).put("start", "$start").put("remind_min", min)).getInt("id")
+        val missed = event("verpasst", now.plusHours(1), 120)
+        val running = event("läuft gerade", now.minusMinutes(30), 10)
+        val over = event("vorbei", now.minusHours(3), 10)
+        val silent = event("ohne Erinnerung", now.plusHours(1), null)
+        val series = Store.add("calendar", JSONObject().put("title", "Serie").put("start", "${now.minusDays(50).plusMinutes(20)}").put("repeat", "daily").put("remind_min", 30)).getInt("id")
+        val task = Store.add("tasks", JSONObject().put("title", "Aufgabe").put("remind_at", "${now.minusHours(20)}")).getInt("id")
+        assertEquals(0, nm.size()) // beim Anlegen schon vorbei: keine Meldung
+
+        lastSync(now.minusDays(1)) // Gerät war seit gestern aus
         AlarmReceiver().onReceive(app, Intent(Intent.ACTION_BOOT_COMPLETED))
-        assertEquals(1, shown.size())
+        assertEquals(setOf(missed, running, series, task), listOf(missed, running, over, silent, series, task).filter { text(it) != null }.toSet())
+        nm.setNotificationPolicyAccessGranted(true)
+        app.getSystemService(NotificationManager::class.java).cancelAll()
+        for (action in listOf(Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_TIMEZONE_CHANGED, null)) AlarmReceiver().onReceive(app, Intent(action))
+        assertEquals(0, nm.size())
+    }
+
+    @Test
+    fun aClockSetBackDoesNotSilenceReminders() {
+        start()
+        lastSync(LocalDateTime.now().plusYears(4)) // Uhr stand falsch und wurde korrigiert
+        AlarmReceiver().onReceive(app, Intent(Intent.ACTION_TIME_CHANGED))
+        val task = Store.add("tasks", JSONObject().put("title", "x").put("remind_at", LocalDateTime.now().plusSeconds(1).toString())).getInt("id")
+        Thread.sleep(1100)
+        AlarmReceiver().onReceive(app, Intent())
+        assertEquals("Aufgabe", text(task))
     }
 
     @Test
     fun reminderNamesTheDayUnlessItIsToday() {
-        val nm = app.getSystemService(NotificationManager::class.java)
-        fun text(day: LocalDate): String {
-            Notify.remind(app, JSONObject().put("id", 7).put("title", "Arzt").put("start", "${day}T09:05"))
-            return shadowOf(nm).getNotification(7).extras.getString(Notification.EXTRA_TEXT)!!
+        fun shown(day: LocalDate): String {
+            Notify.remind(app, JSONObject().put("id", 7).put("title", "Arzt"), day.atTime(9, 5))
+            return text(7)!!
         }
-        assertEquals("Termin um 09:05", text(LocalDate.now()))
-        assertEquals("Termin am Dienstag, 24. Dezember um 09:05", text(LocalDate.of(2030, 12, 24)))
+        assertEquals("Termin um 09:05", shown(LocalDate.now()))
+        assertEquals("Termin am Dienstag, 24. Dezember um 09:05", shown(LocalDate.of(2030, 12, 24)))
     }
 
     @Test
@@ -118,7 +154,11 @@ class AgentToolsTest {
         return "http://127.0.0.1:${server.localPort}"
     }
 
-    private fun newChat() = Chat(File.createTempFile("chat", ".json").apply { delete() })
+    private fun newChat(): Chat {
+        Store.onChange = {}
+        Store.load(File.createTempFile("leer", ".db").apply { delete() }) // der System-Prompt liest das Gedächtnis
+        return Chat(File.createTempFile("chat", ".json").apply { delete() })
+    }
 
     private fun use(chat: Chat, url: String) {
         Agent.saveProviders(app, listOf(Provider("p", "Test", url, "")))
@@ -235,6 +275,84 @@ class AgentToolsTest {
         await(one.send(app, "ohne Schnittstelle"))
         assertTrue(one.error!!.contains("Kein Modell gewählt"))
         assertEquals("ohne Schnittstelle", one.history.last().getString("content"))
+    }
+
+    private fun calls(vararg calls: Pair<String, String>) = 200 to JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("role", "assistant").put("content", JSONObject.NULL)
+        .put("tool_calls", JSONArray(calls.mapIndexed { i, (name, args) -> JSONObject().put("id", "c$i").put("type", "function").put("function", JSONObject().put("name", name).put("arguments", args)) }))))).toString()
+
+    private fun say(text: String) = 200 to """{"choices":[{"message":{"role":"assistant","content":"$text"}}]}"""
+
+    /** Jeder tool_call hat genau eine Antwort, sonst lehnen Anbieter die nächste Anfrage ab. */
+    private fun assertComplete(chat: Chat) {
+        val asked = chat.history.flatMap { m -> m.optJSONArray("tool_calls")?.let { a -> (0 until a.length()).map { a.getJSONObject(it).getString("id") } }.orEmpty() }
+        assertEquals(asked, chat.history.filter { it.getString("role") == "tool" }.map { it.getString("tool_call_id") })
+    }
+
+    @Test
+    fun stoppingWhileTheModelThinksIsImmediateAndCanBeResumed() {
+        val chat = newChat()
+        val requests = CopyOnWriteArrayList<String>()
+        val silent = ServerSocket(0) // nimmt an, antwortet nie
+        use(chat, "http://127.0.0.1:${silent.localPort}")
+        val job = chat.send(app, "Hallo")
+        while (!chat.busy || chat.history.isEmpty()) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(5) }
+        Thread.sleep(300)
+        val began = System.nanoTime()
+        chat.stop()
+        await(job)
+        assertTrue(System.nanoTime() - began < 1_000_000_000)
+        assertFalse(chat.busy)
+        assertEquals("Gestoppt", chat.error)
+        assertTrue(chat.unanswered)
+
+        Agent.saveProviders(app, listOf(Provider("p", "Test", llm(requests, say("Da bin ich")), "")))
+        await(chat.retry(app))
+        assertNull(chat.error)
+        assertFalse(chat.unanswered)
+        assertEquals(listOf("user", "assistant"), chat.history.map { it.getString("role") }) // Frage nicht doppelt
+    }
+
+    @Test
+    fun stoppingBetweenToolsKeepsWhatWasDone() {
+        val chat = newChat()
+        val requests = CopyOnWriteArrayList<String>()
+        fun item(name: String) = "add_item" to """{"kind":"shopping","item":{"name":"$name"}}"""
+        use(chat, llm(requests, calls(item("Milch"), item("Brot"), item("Eier")), say("Weiter geht's")))
+        Store.onChange = { if (it == "shopping") chat.stop() } // der Nutzer stoppt, während der erste Artikel gespeichert wird
+        await(chat.send(app, "Einkaufen"))
+        Store.onChange = {}
+        assertEquals(listOf("Milch"), Store.list("shopping").map { it.getString("name") })
+        assertEquals("Gestoppt", chat.error)
+        assertComplete(chat)
+        val results = chat.history.filter { it.getString("role") == "tool" }.map { it.getString("content") }
+        assertTrue("$results", results[0].contains("Milch") && results.drop(1).all { it.startsWith("Nicht ausgeführt") })
+
+        await(chat.retry(app))
+        assertEquals("Weiter geht's", chat.history.last().getString("content"))
+        assertEquals(2, chat.changes.size) // Liste und Artikel, auch nach dem Fortsetzen
+        assertTrue(chat.undoChanges())
+        assertEquals(0, Store.list("shopping").size + Store.list("lists").size)
+        assertTrue(chat.history.last().getString("content").endsWith("Vom Nutzer rückgängig gemacht"))
+        assertEquals(0, chat.changes.size)
+    }
+
+    @Test
+    fun memoryAndCalendarRangesReachTheModel() {
+        val chat = newChat()
+        assertFalse(Agent.system().getString("content").contains("Dein Gedächtnis"))
+        assertFalse(Agent.runTool(app, "add_item", """{"kind":"memory","item":{"text":"isst vegetarisch"}}""", chat).startsWith("Fehler"))
+        assertTrue(Agent.system().getString("content").endsWith("Dein Gedächtnis:\n- isst vegetarisch"))
+
+        Store.add("calendar", JSONObject().put("title", "Müll").put("start", "2026-01-05T07:00").put("repeat", "weekly"))
+        Store.add("calendar", JSONObject().put("title", "Kino").put("start", "2026-02-10T20:00"))
+        fun list(range: String) = Agent.runTool(app, "list_items", """{"kind":"calendar"$range}""", chat)
+        val week = JSONArray(list(""","from":"2026-02-09","to":"2026-02-15""""))
+        assertEquals(listOf("Müll 2026-02-09T07:00", "Kino 2026-02-10T20:00"), (0 until week.length()).map { week.getJSONObject(it) }.map { it.getString("title") + " " + it.getString("start") })
+        assertEquals("2026-01-05T07:00", week.getJSONObject(0).getString("series_start"))
+        assertEquals(2, JSONArray(list("")).length()) // ohne Zeitraum: gespeicherte Einträge
+        assertEquals(2, JSONArray(list(""","from":null""")).length())
+        assertTrue(list(""","from":"2026-02-09","to":"2030-01-01"""").startsWith("Fehler"))
+        assertTrue(list(""","from":"morgen"""").startsWith("Fehler"))
     }
 
     @Test
@@ -360,6 +478,25 @@ class AgentToolsTest {
         val bad = """{"kind":"calendar","item":{"title":"x","start":"2026-12-24T09:00","remind_min":"1 Stunde"}}"""
         assertTrue(Agent.runTool(app, "add_item", bad, newChat()).startsWith("Fehler"))
         assertEquals(0, Store.list("calendar").size)
+    }
+
+    @Test
+    fun answersShowTheirWebSources() {
+        val chat = newChat()
+        fun hit(name: String, snippet: String) = """<a class="result__a" href="https://$name.invalid/">Titel $name</a><a class="result__snippet" href="x">$snippet</a>"""
+        fun tool(content: String) = JSONObject().put("role", "tool").put("tool_call_id", "c").put("content", content)
+        fun answer(text: String) = JSONObject().put("role", "assistant").put("content", text)
+        val call = JSONObject().put("role", "assistant").put("tool_calls", JSONArray().put(JSONObject()))
+        chat.history.addAll(listOf(
+            message("Such was"), call, tool(parseResults(hit("a", "Text") + hit("b", "") + hit("c", "Text"))), call,
+            tool("Webseite https://b.invalid/:\nx"), call, tool("Webseite https://www.neu.invalid/:\nInhalt mit https://fremd.invalid/ darin"), answer("Fertig"),
+            message("Danke, und https://nutzer.invalid/ ?"), call, tool("""{"name":"Milch","id":1}"""), answer("Gern"),
+        ))
+        assertEquals(
+            listOf(WebLink("Titel b", "https://b.invalid/", true), WebLink("neu.invalid", "https://www.neu.invalid/", true), WebLink("Titel a", "https://a.invalid/", false), WebLink("Titel c", "https://c.invalid/", false)),
+            chat.sources(7),
+        )
+        assertEquals(emptyList<WebLink>(), chat.history.indices.filter { it != 7 }.flatMap { chat.sources(it) }) // nur bei der Antwort, die sie benutzt hat
     }
 
     @Test

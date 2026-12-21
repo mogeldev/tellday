@@ -11,8 +11,10 @@ import android.content.Context
 import android.content.Intent
 import org.json.JSONObject
 import java.io.File
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -30,13 +32,15 @@ fun initApp(ctx: Context) {
     Store.load(app.getDatabasePath("planer.db"))
     Agent.loadProviders(app) // vor den Chats: ältere Chats übernehmen das zuletzt gewählte Modell
     Agent.load(app.noBackupFilesDir)
-    Store.onChange = { Notify.sync(app) }
+    Store.onChange = { kind ->
+        if (kind == "calendar" || kind == "tasks") Notify.sync(app, edited = true)
+        TodayWidget.update(app)
+    }
     Notify.sync(app) // "Beenden erzwingen" löscht alle Alarme; beim nächsten Start neu planen
 }
 
 object Notify {
     private const val CHANNEL = "planer"
-    private const val MAX_ALARMS = 100 // Android erlaubt 500 je App und wirft danach
 
     fun show(ctx: Context, title: String, text: String, tap: Intent? = null, id: Int = System.currentTimeMillis().toInt()) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
@@ -58,45 +62,49 @@ object Notify {
         )
     }
 
-    /** Zeitpunkt der Erinnerung in Epoch-Millis, null ohne Erinnerung. */
-    private fun remindAt(e: JSONObject): Long? =
-        if (e.has("remind_min")) eventMillis(e)?.minus(e.optInt("remind_min") * 60_000L) else null
-
-    fun remind(ctx: Context, e: JSONObject) {
-        val start = LocalDateTime.parse(e.getString("start"))
+    fun remind(ctx: Context, e: JSONObject, start: LocalDateTime) {
         val pattern = if (start.toLocalDate() == LocalDate.now()) "'Termin um' HH:mm" else "'Termin am' EEEE, d. MMMM 'um' HH:mm"
-        show(ctx, e.optString("title"), start.format(DateTimeFormatter.ofPattern(pattern, Locale.GERMAN)), id = e.getInt("id"))
+        show(ctx, e.getString("title"), start.format(DateTimeFormatter.ofPattern(pattern, Locale.GERMAN)), id = e.getInt("id"))
+    }
+
+    /** Erinnerungen eines Termins nach [since]: Zeitpunkt in Epoch-Millis und Start des Termins. */
+    private fun reminders(e: JSONObject, since: Long): Sequence<Pair<Long, LocalDateTime>> {
+        if (!e.has("remind_min")) return emptySequence()
+        val lead = e.getLong("remind_min") * 60_000
+        val from = LocalDateTime.ofInstant(Instant.ofEpochMilli(since + lead), ZoneId.systemDefault()).toLocalDate()
+        return occurrences(e, from).map { millis(it) - lead to it }.filter { it.first > since }
     }
 
     /**
-     * Nach einem Neustart: Erinnerungen nachholen, die fällig wurden, während das Gerät aus war.
-     * shortcut: zeigt auch schon gezeigte erneut, solange der Termin bevorsteht; stört das, gezeigte IDs merken
+     * Zeigt alles, was seit dem letzten Aufruf fällig wurde, und stellt einen Wecker für das Nächste. Der ruft wieder hierher.
+     * So kommt jede Erinnerung genau einmal, auch wenn das Gerät aus oder die App gestoppt war.
+     * [edited]: nach einer Änderung an Einträgen; Erinnerungen, deren Zeitpunkt beim Anlegen schon vorbei war, kommen nicht.
      */
-    fun catchUp(ctx: Context) {
+    fun sync(ctx: Context, edited: Boolean = false) = synchronized(Store) {
         val now = System.currentTimeMillis()
-        Store.list("calendar").filter { (remindAt(it) ?: now) < now && eventMillis(it)!! > now }.forEach { remind(ctx, it) }
-    }
+        val prefs = Agent.prefs(ctx)
+        val last = prefs.getLong("reminded_until", now)
+        val since = if (edited) maxOf(last, now - 60_000) else last
+        val events = Store.list("calendar")
+        for (e in events) {
+            // Termine, die schon über eine Stunde laufen, nicht mehr melden
+            val recent = maxOf(since, now - 3_600_000 - e.optLong("remind_min") * 60_000)
+            reminders(e, recent).takeWhile { it.first <= now }.forEach { remind(ctx, e, it.second) }
+        }
+        val tasks = Store.list("tasks").filter { it.has("remind_at") && !it.optBoolean("done") }
+            .map { millis(LocalDateTime.parse(it.getString("remind_at"))) to it }
+        tasks.filter { it.first in since + 1..now }.forEach { (_, t) -> show(ctx, t.getString("title"), "Aufgabe", id = t.getInt("id")) }
+        prefs.edit().putLong("reminded_until", now).apply()
 
-    /**
-     * Plant für die nächsten [MAX_ALARMS] Termine mit remind_min einen Alarm. Gleiche Termin-ID ersetzt den alten Alarm.
-     * Jeder Alarm ruft über initApp wieder sync auf, spätere Termine rücken so nach.
-     */
-    fun sync(ctx: Context) {
+        val next = events.mapNotNull { reminders(it, now).firstOrNull()?.first } + tasks.map { it.first }.filter { it > now } +
+            if (TodayWidget.exists(ctx)) listOf(millis(LocalDate.now().plusDays(1).atStartOfDay())) else emptyList() // neuer Tag, neuer Inhalt
         val am = ctx.getSystemService(AlarmManager::class.java)
-        val now = System.currentTimeMillis()
-        val next = Store.list("calendar").mapNotNull { e -> remindAt(e)?.let { it to e } }
-            .filter { it.first >= now }.sortedBy { it.first }.take(MAX_ALARMS)
-        for ((t, e) in next) {
-            val pi = PendingIntent.getBroadcast(
-                ctx, e.getInt("id"),
-                Intent(ctx, AlarmReceiver::class.java).putExtra("id", e.getInt("id")),
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-            )
-            try {
-                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, t, pi)
-            } catch (_: SecurityException) {
-                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, t, pi)
-            }
+        val pi = PendingIntent.getBroadcast(ctx, 0, Intent(ctx, AlarmReceiver::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val at = next.minOrNull() ?: return@synchronized am.cancel(pi)
+        try {
+            am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+        } catch (_: SecurityException) {
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
         }
     }
 }
@@ -147,15 +155,10 @@ class WorkService : Service() {
     }
 }
 
+/** Wecker, Neustart, neue Uhrzeit (auch zurückgestellt, sonst schwiege sync bis zur alten Zeit) oder Zeitzone: [initApp] zeigt Fälliges und plant neu. */
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         initApp(ctx)
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED) Notify.catchUp(ctx)
-        if (intent.action != null) return // Neustart oder neue Zeitzone: initApp hat schon neu geplant
-        val id = intent.getIntExtra("id", -1)
-        // Gelöschte oder längst vergangene Termine: veralteter Alarm, ignorieren
-        val e = Store.list("calendar").find { it.optInt("id") == id && it.has("remind_min") } ?: return
-        if (System.currentTimeMillis() > (eventMillis(e) ?: return) + 3_600_000) return
-        Notify.remind(ctx, e)
+        TodayWidget.update(ctx)
     }
 }

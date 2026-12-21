@@ -1,19 +1,22 @@
 # Tellday
 
-Android-App zur persönlichen Planung mit eingebautem KI-Assistenten. Einkaufsliste, Fitnessplan, Kalender und Notizen lassen sich von Hand pflegen **oder** komplett über den Chat mit dem KI-Agenten bedienen. Der Agent wird über eine beliebige **OpenAI-kompatible Schnittstelle** angebunden (OpenAI, Azure-/OpenRouter-Gateways, Ollama, LM Studio, vLLM …), kann im Web recherchieren und PDF- oder TXT-Dateien erzeugen.
+Android-App zur persönlichen Planung mit eingebautem KI-Assistenten. Aufgaben, Einkaufsliste, Fitnessplan, Kalender und Notizen lassen sich von Hand pflegen **oder** komplett über den Chat mit dem KI-Agenten bedienen. Der Agent wird über eine beliebige **OpenAI-kompatible Schnittstelle** angebunden (OpenAI, Azure-/OpenRouter-Gateways, Ollama, LM Studio, vLLM …), kann im Web recherchieren und PDF- oder TXT-Dateien erzeugen.
 
 ## Funktionen
 
 | Tab | Inhalt |
 |-----|--------|
+| **Heute** | Termine, Training und offene Einkäufe von heute, dazu alle Aufgaben mit Fälligkeit und Erinnerung. Auch als Widget für den Startbildschirm. |
 | **Chat** | Unterhaltung mit dem KI-Agenten. Spracheingabe offline (Deutsch/Englisch), Bilder mitschicken (z. B. Foto eines Rezepts oder Zettels). Antworten mit Markdown, Links anklickbar, erzeugte Dateien direkt öffnen. |
-| **Einkauf** | Mehrere Einkaufslisten mit Abhaken und „Erledigte löschen“. |
+| **Einkauf** | Mehrere Einkaufslisten mit Mengen, Abhaken und „Erledigte löschen“. |
 | **Fitness** | Mehrere Trainingspläne, jeder als Woche (Mo–So) mit Übungen aus einem Katalog, Sätzen, Wiederholungen und Gewicht. |
-| **Kalender** | Monatsansicht, Termine pro Tag, Erinnerung „X Minuten vorher“ als Push-Benachrichtigung. |
-| **Notizen** | Freie Notizen mit Titel und Text. |
+| **Kalender** | Monatsansicht, Termine pro Tag, wiederkehrende Termine, Erinnerung „X Minuten vorher“ als Push-Benachrichtigung. |
+| **Notizen** | Freie Notizen mit Titel und Text, durchsuchbar. |
 
 Außerdem:
 
+- „Rückgängig“ nach jedem Löschen und für alles, was die KI geändert hat.
+- Gedächtnis: Was die KI dauerhaft über dich wissen soll, gilt in allen Chats.
 - Lokale Push-Benachrichtigungen (Termin-Erinnerungen, Hinweise des Agenten, gespeicherte Dateien), ohne Server oder Firebase.
 - Websuche (DuckDuckGo) und Abruf von Webseiten durch den Agenten.
 - Dateiausgabe als PDF oder TXT in den öffentlichen Ordner **Download**.
@@ -93,7 +96,7 @@ Beim ersten Start fragt die App nach der Erlaubnis für Benachrichtigungen und �
     └── src/
         ├── main/
         │   ├── AndroidManifest.xml
-        │   ├── res/                 ← App-Symbol
+        │   ├── res/                 ← App-Symbol, Widget
         │   ├── cpp/
         │   │   ├── CMakeLists.txt    ← nativer Build
         │   │   ├── voice.cpp         ← JNI-Brücke zur Sprach-Engine
@@ -101,7 +104,8 @@ Beim ersten Start fragt die App nach der Erlaubnis für Benachrichtigungen und �
         │   │   └── transcribe.cpp/   ← Sprach-Engine (MIT, unverändert übernommen)
         │   └── java/app/planer/
         │       ├── MainActivity.kt   ← komplette Oberfläche (Compose)
-        │       ├── Store.kt          ← Datenhaltung (SQLite)
+        │       ├── Store.kt          ← Datenhaltung (SQLite), Serien, Rückgängig
+        │       ├── TodayWidget.kt    ← Widget für den Startbildschirm
         │       ├── Agent.kt          ← KI-Agent, Tools, Websuche, Dateien
         │       ├── Voice.kt          ← Spracheingabe: Aufnahme, Modell-Download, Erkennung
         │       ├── Notify.kt         ← Benachrichtigungen, Erinnerungen, Vordergrunddienst, App-Start

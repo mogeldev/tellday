@@ -1,15 +1,17 @@
 # Bedienung
 
-Diese Anleitung beschreibt die App aus Nutzersicht: Einrichtung, die fünf Tabs und die Benachrichtigungen.
+Diese Anleitung beschreibt die App aus Nutzersicht: Einrichtung, die sechs Tabs und die Benachrichtigungen.
 
 ## Inhalt
 
 - [Erster Start](#erster-start)
+- [Heute](#heute)
 - [Chat](#chat)
 - [Einkauf](#einkauf)
 - [Fitness](#fitness)
 - [Kalender](#kalender)
 - [Notizen](#notizen)
+- [Rückgängig](#rückgängig)
 - [Benachrichtigungen](#benachrichtigungen)
 - [Dateien (PDF/TXT)](#dateien-pdftxt)
 - [Daten, Backup, Zurücksetzen](#daten-backup-zurücksetzen)
@@ -20,7 +22,7 @@ Diese Anleitung beschreibt die App aus Nutzersicht: Einrichtung, die fünf Tabs 
 ## Erster Start
 
 1. **Benachrichtigungen erlauben.** Ab Android 13 fragt die App beim Start danach. Ohne diese Erlaubnis gibt es keine Termin-Erinnerungen und keine Hinweise vom Agenten. Nachträglich: *Einstellungen → Apps → Tellday → Benachrichtigungen*.
-2. **KI-Schnittstelle einrichten.** Der Dialog „Neue KI-Schnittstelle“ öffnet sich beim ersten Start automatisch. Nach „Speichern“ und „Fertig“ wählst du das Modell. Später findest du alles im Chat-Tab unter **⋮ → KI-Schnittstellen**.
+2. **KI-Schnittstelle einrichten.** Der Dialog „Neue KI-Schnittstelle“ öffnet sich automatisch, sobald du das erste Mal den Chat-Tab antippst. Nach „Speichern“ und „Fertig“ wählst du das Modell. Später findest du alles im Chat-Tab unter **⋮ → KI-Schnittstellen**.
 
 | Feld | Bedeutung | Standard |
 |------|-----------|----------|
@@ -31,6 +33,23 @@ Diese Anleitung beschreibt die App aus Nutzersicht: Einrichtung, die fünf Tabs 
 Die Base-URL muss mit `http://` oder `https://` beginnen, sonst bleibt „Speichern“ gesperrt. Konkrete Beispiele für OpenAI, Ollama, LM Studio und andere stehen in [AGENT.md](AGENT.md#anbieter-einrichten).
 
 > Das Modell muss **Tool-Calling** (function calling) unterstützen. Sonst kann der Agent zwar antworten, aber keine Einträge anlegen, nicht suchen und keine Dateien erzeugen.
+
+---
+
+## Heute
+
+Die Startseite zeigt deinen Tag: Termine, Aufgaben, das Training aus dem gewählten Plan und wie viel noch einzukaufen ist. Training und Einkaufslisten öffnen sich beim Antippen.
+
+**Aufgaben**
+
+- **Neue Aufgabe:** **+** oben rechts. Nur der Name ist Pflicht. Fälligkeit, Erinnerung (Tag und Uhrzeit) und Notiz sind optional.
+- Offene Aufgaben sind sortiert nach *Überfällig*, *Heute fällig*, *Demnächst* und *Ohne Datum*.
+- **Erledigen:** Kästchen antippen. Erledigte verschwinden hinter „Erledigte zeigen“, dort kannst du sie auch alle löschen. Für Erledigtes kommt keine Erinnerung mehr.
+- **Bearbeiten:** Aufgabe antippen. **Löschen:** Mülleimer.
+
+**Widget**
+
+Startbildschirm lange drücken → *Widgets* → *Tellday* → auf den Startbildschirm ziehen. Es zeigt Termine, fällige Aufgaben, Training und Einkäufe von heute, wechselt um Mitternacht den Tag und öffnet beim Antippen die App. Größer gezogen zeigt es mehr Zeilen.
 
 ---
 
@@ -47,8 +66,19 @@ Der Chat-Tab ist die Zentrale: Alles, was die anderen Tabs können, kann der Age
 - Werkzeugaufrufe des Agenten erscheinen als kleine graue Zeilen (z. B. `⚙ add_item`, `⚙ web_search`). So ist nachvollziehbar, was er getan hat.
 - Antworten werden mit Markdown formatiert: Überschriften, Listen, **fett**, *kursiv*, `Code`, Codeblöcke und Links. Links lassen sich antippen.
 - Antworttext lässt sich durch langes Drücken markieren und kopieren.
+- Hat der Agent im Web gesucht, stehen unter seiner Antwort die Seiten **„Aus dem Web“**: zuerst die, die er gelesen hat, dann weitere Treffer. Antippen öffnet sie im Browser deines Handys. Auch Adressen im Antworttext lassen sich antippen.
 - Erzeugt der Agent eine Datei, erscheint im Verlauf ein Chip **„Öffnen: Download/…“**.
 - **⋮ → KI-Schnittstellen** zeigt alle eingetragenen Anbieter: antippen zum Ändern oder Löschen, unten einen weiteren hinzufügen.
+
+**Stoppen, Nochmal, Rückgängig**
+
+- **Stoppen:** Während der Agent arbeitet, wird der Pfeil zum **✕**. Was er bis dahin geändert hat, bleibt.
+- **Nochmal versuchen** erscheint nach einem Fehler oder Stopp. Der Agent macht dort weiter, wo er aufgehört hat, deine Nachricht musst du nicht neu schreiben.
+- **… Änderungen rückgängig machen** erscheint, wenn der Agent Einträge angelegt, geändert oder gelöscht hat. Das geht bis zu deiner nächsten Nachricht in diesem Chat oder bis die App neu startet. Hast du einen Eintrag inzwischen selbst geändert, bleibt er, wie er ist.
+
+**Gedächtnis**
+
+Unter **⋮ → Gedächtnis** steht, was die KI in jedem Chat über dich wissen soll, z. B. „Ich esse vegetarisch“ oder „Ich trainiere nur mit Kurzhanteln“. Du kannst Einträge anlegen, ändern und löschen (je höchstens 500 Zeichen). Der Agent merkt sich auch selbst etwas, wenn du es ihm im Chat sagst. Das Gedächtnis geht mit jeder Nachricht an den KI-Anbieter.
 
 **Modell wählen**
 
@@ -64,7 +94,7 @@ Unter dem Titel des Chats steht das Modell, das er benutzt. Antippen zeigt die M
 - **Neuer Chat:** **+** oben rechts. Der bisherige Chat bleibt gespeichert.
 - **Chat wechseln:** **☰** oben links antippen (oder vom linken Rand wischen) und einen Chat wählen. Der zuletzt benutzte steht oben.
 - **Umbenennen oder löschen:** Menü **⋮** im geöffneten Chat, sobald der Agent fertig ist. Ohne eigenen Namen heißt ein Chat wie der Anfang deiner ersten Nachricht. Löschen entfernt nur den Chat, nicht deine Listen, Termine oder Notizen.
-- Jeder Chat hat seinen eigenen Verlauf und weiß nichts von den anderen. Auf deine Listen greifen alle gemeinsam zu.
+- Jeder Chat hat seinen eigenen Verlauf und weiß nichts von den anderen. Auf deine Listen und das Gedächtnis greifen alle gemeinsam zu.
 - Arbeitet der Agent in einem Chat noch, kannst du in einem anderen weiterschreiben. In der Liste dreht sich dort so lange ein Kreis.
 
 **Verlauf**
@@ -81,7 +111,7 @@ Wie viel vom Verlauf die KI sieht, stellst du für jeden Chat einzeln ein: **⋮
 
 **Fehler**
 
-Schlägt eine Anfrage fehl (kein Netz, falscher Key, Modell unbekannt), erscheint eine rote Fehlermeldung über dem Eingabefeld. Deine Nachricht bleibt im Verlauf. Änderungen, die der Agent bis zum Fehler schon gemacht hat (z. B. ein angelegter Termin), bleiben bestehen und stehen weiter im Verlauf. Schreib einfach „mach weiter“, der Agent weiß dann, was schon erledigt ist.
+Schlägt eine Anfrage fehl (kein Netz, falscher Key, Modell unbekannt), erscheint eine rote Fehlermeldung über dem Eingabefeld. Deine Nachricht bleibt im Verlauf. Änderungen, die der Agent bis zum Fehler schon gemacht hat (z. B. ein angelegter Termin), bleiben bestehen und stehen weiter im Verlauf. Tippe auf „Nochmal versuchen“, der Agent weiß dann, was schon erledigt ist.
 
 Ein einzelner Auftrag ist auf **50 Arbeitsschritte** begrenzt (ein Schritt = eine Anfrage an die KI). Wird die Grenze erreicht, erscheint „Abgebrochen nach 50 Schritten“.
 
@@ -90,6 +120,8 @@ Ein einzelner Auftrag ist auf **50 Arbeitsschritte** begrenzt (ein Schritt = ein
 - „Setz Milch, 6 Eier und Haferflocken auf die Einkaufsliste.“
 - „Erstelle mir einen Ganzkörperplan für Mo, Mi und Fr mit je 4 Übungen.“
 - „Trag nächsten Dienstag um 14:30 Zahnarzt ein und erinnere mich eine Stunde vorher.“
+- „Müll ist alle zwei Wochen am Montag, erinnere mich am Abend vorher.“
+- „Erinnere mich morgen um 18 Uhr, Oma anzurufen.“
 - „Such nach einem Rezept für Linsencurry, schreib die Zutaten auf die Einkaufsliste und speichere das Rezept als PDF.“
 - „Fasse meine Notizen zum Projekt als TXT zusammen.“
 
@@ -161,10 +193,10 @@ Du kannst mehrere Einkaufslisten anlegen, z. B. Supermarkt und Baumarkt.
 - **Liste wechseln:** Namen oben antippen. Die App merkt sich die gewählte Liste.
 - **Liste umbenennen oder löschen:** Menü **⋮** oben rechts. Beim Löschen gehen auch die Artikel der Liste verloren, die App fragt vorher nach.
 - Artikel aus älteren App-Versionen stehen in „Einkaufsliste“.
-- **Artikel hinzufügen:** Artikel ins Feld „Artikel“ tippen und auf **+**.
+- **Artikel hinzufügen:** Artikel und wenn du willst eine Menge eintippen, dann **+** oder die Eingabetaste. Danach kannst du gleich den nächsten tippen.
 - **Abhaken:** Checkbox links. Erledigte Artikel werden durchgestrichen.
 - **Löschen:** Mülleimer rechts, oder **„Erledigte löschen“** für alle abgehakten der gewählten Liste. Der Knopf erscheint, sobald etwas abgehakt ist.
-- **Menge:** Der Agent kann zu einem Artikel eine Menge (`qty`, z. B. „2 kg“) speichern. Sie erscheint unter dem Namen. In der Oberfläche lässt sich die Menge nicht direkt eingeben, das geht nur über den Chat.
+- **Bearbeiten:** Artikel antippen, um Name oder Menge zu ändern.
 
 ---
 
@@ -194,7 +226,7 @@ Der Agent kann auch Übungen außerhalb des Katalogs eintragen (z. B. „Hip Thr
 
 **Monatsansicht**
 
-- Mit ‹ und › zwischen den Monaten blättern.
+- Mit ‹ und › zwischen den Monaten blättern, **Heute** springt zurück.
 - Tage mit Terminen tragen einen kleinen Punkt.
 - Einen Tag antippen: Darunter erscheinen seine Termine, nach Uhrzeit sortiert.
 
@@ -203,12 +235,14 @@ Der Agent kann auch Übungen außerhalb des Katalogs eintragen (z. B. „Hip Thr
 - **Hinzufügen:** **+** neben der Tagesüberschrift. Vorbelegt sind der gewählte Tag, 09:00 Uhr und eine Erinnerung 15 Minuten vorher.
 - **Felder:**
   - *Titel* (Pflicht)
-  - *Datum* im Format `JJJJ-MM-TT`, z. B. `2026-12-24`
-  - *Uhrzeit* im Format `HH:mm`, z. B. `9:30` oder `09:30`
+  - *Datum* und *Uhrzeit*: antippen und auswählen
+  - *Wiederholung*: täglich, wöchentlich, alle 2 Wochen, monatlich oder jährlich. *Letzter Tag* ist optional, ohne ihn läuft die Serie weiter.
   - *Erinnerung*: Minuten vorher. **Leer = keine Erinnerung**, `0` = zur Startzeit.
   - *Notiz* (optional)
 - **Bearbeiten:** Termin antippen. Auch das Datum lässt sich ändern, der Termin wandert dann auf den neuen Tag.
 - **Löschen:** Mülleimer rechts. Eine bereits geplante Erinnerung kommt danach nicht mehr.
+- **Wiederkehrende Termine** erkennst du am ↻. Beim Löschen fragt die App: *Nur diesen* oder *Alle*. Änderungen gelten immer für die ganze Serie.
+- Monatlich am 31.: In kürzeren Monaten ist der Termin am letzten Tag.
 
 In der Liste zeigt 🔔 an, wie viele Minuten vorher erinnert wird. Sind Benachrichtigungen für Tellday ausgeschaltet, steht darüber ein roter Hinweis. Antippen öffnet die passende Einstellung.
 
@@ -217,10 +251,17 @@ In der Liste zeigt 🔔 an, wie viele Minuten vorher erinnert wird. Sind Benachr
 ## Notizen
 
 - **Übersicht:** farbige Karten, zuletzt bearbeitete zuerst, gruppiert in *Heute*, *Letzte 7 Tage* und *Älter*. Notizen aus älteren App-Versionen stehen unter *Älter*, bis du sie bearbeitest.
+- **Suchen:** Feld über den Karten. Mehrere Wörter grenzen ein, die Reihenfolge ist egal.
 - **Neue Notiz:** **+** oben rechts. Titel oder Text genügt, eine ganz leere Notiz wird nicht gespeichert.
 - **Bearbeiten:** Karte antippen. Die Notiz öffnet sich groß.
 - **Speichern:** passiert von selbst, wenn du mit **Fertig**, dem Pfeil oder der Zurück-Taste herausgehst, den Tab wechselst oder die App verlässt.
 - **Löschen:** Notiz öffnen, Mülleimer oben rechts. Die App fragt vorher nach. Nur den Text zu leeren löscht die Notiz nicht.
+
+---
+
+## Rückgängig
+
+Nach dem Löschen von Artikeln, Aufgaben, Terminen, Übungen, Notizen, Listen, Plänen oder Gedächtnis-Einträgen steht unten etwa 10 Sekunden lang **Rückgängig**. Gelöschte Chats und KI-Schnittstellen lassen sich nicht zurückholen.
 
 ---
 
@@ -231,6 +272,7 @@ Die App verschickt Benachrichtigungen lokal auf dem Gerät, ohne Server:
 | Anlass | Inhalt | Antippen öffnet |
 |--------|--------|-----------------|
 | Termin-Erinnerung | Titel und „Termin um HH:mm“, an anderen Tagen mit Wochentag und Datum | die App |
+| Aufgaben-Erinnerung | Titel und „Aufgabe“ | die App |
 | Agent ruft `notify` auf | Titel und Text vom Agenten | die App |
 | Datei gespeichert | „Datei gespeichert – Download/name“ | die Datei in einer passenden App |
 
@@ -238,7 +280,7 @@ Die App verschickt Benachrichtigungen lokal auf dem Gerät, ohne Server:
 
 - Erinnerungen werden als exakte Alarme geplant und kommen auch im Energiesparmodus pünktlich.
 - Nach einem **Neustart des Geräts** und bei jedem Öffnen der App (z. B. nach „Beenden erzwingen“) plant die App alle künftigen Erinnerungen automatisch neu.
-- War das Gerät zur Erinnerungszeit aus, kommt die Erinnerung nach dem Einschalten, sofern der Termin noch bevorsteht.
+- War das Gerät zur Erinnerungszeit aus oder die App gestoppt, kommt die Erinnerung nach dem Einschalten bzw. beim nächsten Öffnen. Termine, die schon über eine Stunde laufen, meldet die App nicht mehr.
 - Nach einem Wechsel der Zeitzone gelten Termine in der neuen Ortszeit, die Erinnerungen passen sich an.
 - Erinnerungen, deren Zeitpunkt beim Anlegen schon vorbei ist, werden nicht geplant.
 - Einige Hersteller (z. B. mit aggressivem Akku-Management) beenden Apps im Hintergrund. Falls Erinnerungen ausbleiben: *Einstellungen → Apps → Tellday → Akku → Nicht optimieren/Unbeschränkt*.

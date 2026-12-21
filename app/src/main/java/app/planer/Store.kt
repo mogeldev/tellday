@@ -1,19 +1,41 @@
 package app.planer
 
 import android.content.ContentValues
+import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import androidx.compose.runtime.mutableIntStateOf
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
+
+/** Wiederholung eines Termins, im Feld "repeat" als [key]. */
+enum class Repeat(val title: String, val step: Long, val unit: ChronoUnit) {
+    DAILY("Täglich", 1, ChronoUnit.DAYS),
+    WEEKLY("Wöchentlich", 1, ChronoUnit.WEEKS),
+    BIWEEKLY("Alle 2 Wochen", 2, ChronoUnit.WEEKS),
+    MONTHLY("Monatlich", 1, ChronoUnit.MONTHS),
+    YEARLY("Jährlich", 1, ChronoUnit.YEARS);
+
+    val key = name.lowercase()
+
+    companion object {
+        fun of(e: JSONObject) = entries.find { it.key == e.optString("repeat") }
+    }
+}
+
+/** Eine Änderung an einem Eintrag; [before] und [after] sind sein JSON in der Datenbank, null: gab es nicht. */
+class Change(val kind: String, val id: Int, val before: String?, val after: String?)
 
 /**
  * Alle Einträge in SQLite: Tabelle items(id, kind, data), data = Felder des Eintrags als JSON.
  * UI und KI-Agent arbeiten auf denselben Funktionen.
  */
 object Store {
-    val KINDS = listOf("lists", "shopping", "plans", "fitness", "calendar", "notes")
+    val KINDS = listOf("lists", "shopping", "plans", "fitness", "calendar", "tasks", "notes", "memory")
     val DAYS = listOf("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")
     val EXERCISES = listOf(
         "Kniebeuge", "Kreuzheben", "Bankdrücken", "Schulterdrücken", "Klimmzüge", "Rudern (Langhantel)",
@@ -26,7 +48,9 @@ object Store {
         "plans" to listOf("name"),
         "fitness" to listOf("exercise", "day"),
         "calendar" to listOf("title", "start"),
+        "tasks" to listOf("title"),
         "notes" to emptyList(), // Titel oder Text, siehe validate
+        "memory" to listOf("text"), // was die KI in jedem Chat wissen soll
     )
 
     /** Artikel gehören zu einer Einkaufsliste, Übungen zu einem Trainingsplan: [key] im Eintrag ist die id in [kind]. */
@@ -38,8 +62,11 @@ object Store {
     /** Compose beobachtet diesen Zähler: jede Änderung zeichnet die UI neu. */
     val version = mutableIntStateOf(0)
 
-    /** Läuft nach jeder Kalender-Änderung (Erinnerungen neu planen). */
-    var onChange: () -> Unit = {}
+    /** Läuft nach jeder Änderung mit der betroffenen Liste (Erinnerungen neu planen, Widget auffrischen). */
+    var onChange: (String) -> Unit = {}
+
+    /** Sammelt Änderungen, solange [record] läuft. */
+    private var log: MutableList<Change>? = null
 
     @Synchronized
     fun load(f: File) {
@@ -75,9 +102,11 @@ object Store {
         item.keys().asSequence().filter { item.isNull(it) || it == "id" }.toList().forEach { item.remove(it) }
         validate(kind, item)
         complete(kind, item)
-        val id = db().insertOrThrow("items", null, ContentValues().apply { put("kind", kind); put("data", item.toString()) })
+        val data = item.toString()
+        val id = db().insertOrThrow("items", null, ContentValues().apply { put("kind", kind); put("data", data) }).toInt()
+        log?.add(Change(kind, id, null, data))
         changed(kind)
-        return item.put("id", id.toInt())
+        return item.put("id", id)
     }
 
     @Synchronized
@@ -102,23 +131,71 @@ object Store {
     @Synchronized
     fun remove(kind: String, id: Int): Boolean {
         checkKind(kind)
-        val db = db()
-        db.beginTransaction()
-        try {
-            if (db.delete("items", "id = ? AND kind = ?", arrayOf("$id", kind)) == 0) return false
-            for ((child, g) in GROUPS) if (g.kind == kind) list(child).filter { it.optInt(g.key) == id }
-                .forEach { db.delete("items", "id = ?", arrayOf(it.getString("id"))) }
-            db.setTransactionSuccessful()
-        } finally {
-            db.endTransaction()
+        if (list(kind).none { it.getInt("id") == id }) return false
+        transaction {
+            children(kind, id).forEach { (child, childId) -> delete(child, childId) }
+            delete(kind, id) // zuletzt: undo läuft rückwärts und braucht die Liste vor ihren Artikeln
         }
         changed(kind)
         return true
     }
 
+    /** Führt [block] aus und hängt alles, was er ändert, an [into] an. */
+    @Synchronized
+    fun <T> record(into: MutableList<Change>, block: () -> T): T {
+        log = into
+        try { return block() } finally { log = null }
+    }
+
+    /** Macht [changes] rückgängig. Was seither erneut geändert wurde, bleibt, wie es ist; dann false. */
+    @Synchronized
+    fun undo(changes: List<Change>): Boolean {
+        var all = true
+        transaction {
+            for (c in changes.asReversed()) {
+                val group = GROUPS[c.kind]
+                val possible = raw(c.id) == c.after && when {
+                    c.before == null -> children(c.kind, c.id).isEmpty() // der Nutzer hat inzwischen etwas in die neue Liste getan
+                    group != null -> raw(JSONObject(c.before).optInt(group.key)) != null // die Liste dazu ist inzwischen gelöscht
+                    else -> true
+                }
+                if (!possible) all = false
+                else if (c.before == null) delete(c.kind, c.id)
+                else db().insertWithOnConflict("items", null, ContentValues().apply { put("id", c.id); put("kind", c.kind); put("data", c.before) }, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+        }
+        changes.map { it.kind }.distinct().forEach(::changed)
+        return all
+    }
+
+    private fun transaction(block: () -> Unit) {
+        val db = db()
+        db.beginTransaction()
+        try {
+            block()
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    /** (Liste, id) aller Einträge, die zu einer Einkaufsliste oder einem Trainingsplan gehören. */
+    private fun children(kind: String, id: Int) =
+        GROUPS.filterValues { it.kind == kind }.flatMap { (child, g) -> list(child).filter { it.optInt(g.key) == id }.map { child to it.getInt("id") } }
+
+    private fun raw(id: Int): String? =
+        db().rawQuery("SELECT data FROM items WHERE id = ?", arrayOf("$id")).use { if (it.moveToFirst()) it.getString(0) else null }
+
+    private fun delete(kind: String, id: Int) {
+        log?.add(Change(kind, id, raw(id), null))
+        db().delete("items", "id = ?", arrayOf("$id"))
+    }
+
     private fun write(kind: String, id: Int, item: JSONObject) {
         item.remove("id")
-        db().update("items", ContentValues().apply { put("data", item.toString()) }, "id = ? AND kind = ?", arrayOf("$id", kind))
+        val data = item.toString()
+        log?.add(Change(kind, id, raw(id), data))
+        db().update("items", ContentValues().apply { put("data", data) }, "id = ? AND kind = ?", arrayOf("$id", kind))
     }
 
     private fun newGroup(g: Group) = add(g.kind, JSONObject().put("name", g.defaultName))
@@ -138,7 +215,19 @@ object Store {
     private fun validate(kind: String, item: JSONObject) {
         REQUIRED.getValue(kind).forEach { require(item.optString(it).isNotBlank()) { "Feld '$it' fehlt" } }
         if (kind == "notes") require(item.optString("title").isNotBlank() || item.optString("text").isNotBlank()) { "Feld 'title' oder 'text' fehlt" }
-        if (kind == "calendar") requireNotNull(eventMillis(item)) { "start muss das Format yyyy-MM-ddTHH:mm haben" }
+        if (kind == "calendar") {
+            requireNotNull(eventMillis(item)) { "start muss das Format yyyy-MM-ddTHH:mm haben" }
+            if (item.has("repeat")) requireNotNull(Repeat.of(item)) { "repeat muss einer von ${Repeat.entries.map { it.key }} sein" }
+            if (item.has("until")) require(isDate(item.get("until"))) { "until muss das Format yyyy-MM-dd haben" }
+            if (item.has("skip")) require((item.get("skip") as? JSONArray)?.let { a -> (0 until a.length()).all { isDate(a.get(it)) } } == true) { "skip muss eine Liste von Daten yyyy-MM-dd sein" }
+            // sonst läge ein Termin in der Datenbank, den kein Tag anzeigt
+            require(occurrences(item, startOf(item).toLocalDate()).any()) { "Mit diesem until/skip bleibt kein Termin übrig" }
+        }
+        if (kind == "tasks") {
+            if (item.has("due")) require(isDate(item.get("due"))) { "due muss das Format yyyy-MM-dd haben" }
+            if (item.has("remind_at")) require(runCatching { LocalDateTime.parse(item.getString("remind_at")) }.isSuccess) { "remind_at muss das Format yyyy-MM-ddTHH:mm haben" }
+        }
+        if (kind == "memory") require(item.getString("text").length <= MAX_MEMORY) { "text darf höchstens $MAX_MEMORY Zeichen haben" } // geht mit jeder Anfrage an die KI
         // Text wie "8-12" zeigt die Oberfläche sonst als 0 an
         val numbers = listOf("remind_min") + if (kind == "fitness") listOf("sets", "reps", "weight") else emptyList()
         numbers.forEach { if (item.has(it)) require(item.opt(it) is Number) { "$it muss eine Zahl sein" } }
@@ -147,13 +236,56 @@ object Store {
         if (item.has(g.key)) require(list(g.kind).any { it.get("id") == item.get(g.key) }) { "${g.key} muss die id eines Eintrags aus '${g.kind}' sein" }
     }
 
+    private fun isDate(v: Any) = runCatching { LocalDate.parse(v as String) }.isSuccess
+
     private fun changed(kind: String) {
         version.intValue++
-        if (kind == "calendar") onChange()
+        onChange(kind)
     }
 }
 
-/** Startzeit eines Termins in Epoch-Millis, null bei ungültigem Format. */
-fun eventMillis(e: JSONObject): Long? = runCatching {
-    LocalDateTime.parse(e.getString("start")).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-}.getOrNull()
+/** Längste Notiz im KI-Gedächtnis, in Zeichen. */
+const val MAX_MEMORY = 500
+
+fun millis(t: LocalDateTime): Long = t.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+/** Startzeit eines Termins (bei Serien: des ersten). */
+fun startOf(e: JSONObject): LocalDateTime = LocalDateTime.parse(e.getString("start"))
+
+/** Startzeit in Epoch-Millis, null bei ungültigem Format. */
+fun eventMillis(e: JSONObject): Long? = runCatching { millis(startOf(e)) }.getOrNull()
+
+/** Alle Startzeiten eines Termins ab [from], bei Serien ohne Ende unendlich viele. */
+fun occurrences(e: JSONObject, from: LocalDate): Sequence<LocalDateTime> {
+    val start = startOf(e)
+    val r = Repeat.of(e) ?: return sequenceOf(start).filter { it.toLocalDate() >= from }
+    val until = if (!e.isNull("until")) LocalDate.parse(e.getString("until")) else LocalDate.MAX
+    val skip = e.optJSONArray("skip")?.let { a -> (0 until a.length()).map(a::getString).toSet() }.orEmpty()
+    // Immer vom ersten Termin aus rechnen: Der 31. wird im Februar zum 28., im März aber wieder zum 31.
+    val first = maxOf(0, r.unit.between(start.toLocalDate(), from) / r.step - 1)
+    return generateSequence(first) { it + 1 }.map { start.plus(it * r.step, r.unit) }
+        .takeWhile { it.toLocalDate() <= until }
+        .filter { it.toLocalDate() >= from && it.toLocalDate().toString() !in skip }
+}
+
+/** Termine aus [events] von [from] bis [to] (je einschließlich) mit ihrer Startzeit, Serien aufgelöst. */
+fun agenda(events: List<JSONObject>, from: LocalDate, to: LocalDate): List<Pair<LocalDateTime, JSONObject>> =
+    events.flatMap { e -> occurrences(e, from).takeWhile { it.toLocalDate() <= to }.map { it to e } }.sortedBy { it.first }
+
+/** Einen einzelnen Termin einer Serie löschen. Bleibt keiner übrig, verschwindet die ganze Serie. */
+fun skipOccurrence(e: JSONObject, day: LocalDate) {
+    val skip = JSONArray((e.optJSONArray("skip") ?: JSONArray()).toString()).put(day.toString())
+    val id = e.getInt("id")
+    if (occurrences(JSONObject(e.toString()).put("skip", skip), startOf(e).toLocalDate()).any()) Store.update("calendar", id, JSONObject().put("skip", skip))
+    else Store.remove("calendar", id)
+}
+
+/** Gewählter Eintrag aus "plans" bzw. "lists" ([key] "plan" bzw. "list"), sonst der erste; null: es gibt keinen. */
+fun selectedGroup(ctx: Context, kind: String, key: String): JSONObject? {
+    val selected = Agent.prefs(ctx).getInt(key, 0)
+    return Store.list(kind).let { all -> all.find { it.getInt("id") == selected } ?: all.firstOrNull() }
+}
+
+/** Offene Aufgaben, die bis einschließlich [day] fällig sind, die ältesten zuerst. */
+fun dueTasks(tasks: List<JSONObject>, day: LocalDate): List<JSONObject> =
+    tasks.filter { !it.optBoolean("done") && it.has("due") && it.getString("due") <= day.toString() }.sortedBy { it.getString("due") }

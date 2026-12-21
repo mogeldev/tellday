@@ -14,15 +14,16 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.sp
 
-private val INLINE = Regex("""\*\*(.+?)\*\*|`([^`]+)`|(?<![\w*])\*([^*\s][^*]*?)\*(?!\w)|\[([^\]]+)]\((https?://[^)\s]+)\)""")
+private val INLINE = Regex("""\*\*(.+?)\*\*|`([^`]+)`|(?<![\w*])\*([^*\s][^*]*?)\*(?!\w)|\[([^\]]+)]\((https?://(?:[^()\s]|\([^()\s]*\))+)\)|(https?://(?:[^\s<>()\[\]"`]|\([^\s()]*\))+(?<![.,;:!?*'_]))""")
 private val HEADING = Regex("""^(#{1,6})\s+(.*)""")
 private val BULLET = Regex("""^(\s*)[-*+]\s+(.*)""")
 
 /**
- * Kleiner Markdown-Renderer für LLM-Antworten: Überschriften, Listen, **fett**, *kursiv*, `code`, Codeblöcke, [Links](url).
+ * Kleiner Markdown-Renderer für LLM-Antworten: Überschriften, Listen, **fett**, *kursiv*, `code`, Codeblöcke, [Links](url) und nackte Adressen.
  * shortcut: keine Tabellen, Zitate oder verschachtelte Formatierung; bei Bedarf auf eine Markdown-Bibliothek umstellen
  */
-fun markdown(src: String, codeBg: Color = Color(0x22888888)): AnnotatedString = buildAnnotatedString {
+fun markdown(src: String, codeBg: Color = Color(0x22888888), linkColor: Color = Color.Unspecified): AnnotatedString = buildAnnotatedString {
+    val link = TextLinkStyles(SpanStyle(linkColor, textDecoration = TextDecoration.Underline))
     val code = SpanStyle(fontFamily = FontFamily.Monospace, background = codeBg)
     var inFence = false
     var first = true
@@ -34,14 +35,14 @@ fun markdown(src: String, codeBg: Color = Color(0x22888888)): AnnotatedString = 
         val b = BULLET.find(line)
         when {
             inFence -> withStyle(code) { append(line) }
-            h != null -> withStyle(SpanStyle(fontWeight = FontWeight.Bold, fontSize = (22 - 2 * h.groupValues[1].length).sp)) { inline(h.groupValues[2], code) }
-            b != null -> { append(b.groupValues[1] + "• "); inline(b.groupValues[2], code) }
-            else -> inline(line, code)
+            h != null -> withStyle(SpanStyle(fontWeight = FontWeight.Bold, fontSize = (22 - 2 * h.groupValues[1].length).sp)) { inline(h.groupValues[2], code, link) }
+            b != null -> { append(b.groupValues[1] + "• "); inline(b.groupValues[2], code, link) }
+            else -> inline(line, code, link)
         }
     }
 }
 
-private fun AnnotatedString.Builder.inline(s: String, code: SpanStyle) {
+private fun AnnotatedString.Builder.inline(s: String, code: SpanStyle, link: TextLinkStyles) {
     var last = 0
     for (m in INLINE.findAll(s)) {
         append(s.substring(last, m.range.first))
@@ -50,7 +51,8 @@ private fun AnnotatedString.Builder.inline(s: String, code: SpanStyle) {
             g[1].isNotEmpty() -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(g[1]) }
             g[2].isNotEmpty() -> withStyle(code) { append(g[2]) }
             g[3].isNotEmpty() -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(g[3]) }
-            else -> withLink(LinkAnnotation.Url(g[5], TextLinkStyles(SpanStyle(textDecoration = TextDecoration.Underline)))) { append(g[4]) }
+            g[4].isNotEmpty() -> withLink(LinkAnnotation.Url(g[5], link)) { append(g[4].replace("**", "")) }
+            else -> withLink(LinkAnnotation.Url(g[6], link)) { append(g[6]) }
         }
         last = m.range.last + 1
     }

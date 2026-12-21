@@ -7,6 +7,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.io.File
+import java.time.LocalDate
+import java.time.LocalDateTime
 
 @RunWith(RobolectricTestRunner::class)
 class StoreTest {
@@ -106,6 +108,119 @@ class StoreTest {
         val upd = Store.update("notes", n.getInt("id"), JSONObject().put("text", "x").put("edited", "2020-01-01T00:00:00"))!!
         assertTrue(upd.getString("edited") > "2026")
         assertFalse(Store.add("shopping", JSONObject().put("name", "Milch")).has("edited"))
+    }
+
+    private fun event(start: String, repeat: String? = null, until: String? = null) =
+        JSONObject().put("title", "x").put("start", start).put("repeat", repeat).put("until", until)
+
+    private fun days(e: JSONObject, from: String, to: String) = agenda(listOf(e), LocalDate.parse(from), LocalDate.parse(to)).map { it.first.toLocalDate().toString() }
+
+    @Test
+    fun repeatingEventsFallOnTheRightDays() {
+        assertEquals(listOf("2026-01-05"), days(event("2026-01-05T09:00"), "2026-01-01", "2026-12-31"))
+        assertEquals(listOf("2026-01-05", "2026-01-12"), days(event("2026-01-05T09:00", "weekly"), "2025-12-01", "2026-01-18")) // nichts vor dem ersten
+        assertEquals(listOf("2027-03-08", "2027-03-22"), days(event("2026-01-12T09:00", "biweekly"), "2027-03-01", "2027-03-31"))
+        assertEquals(listOf("2026-01-31", "2026-02-28", "2026-03-31", "2026-04-30"), days(event("2026-01-31T09:00", "monthly"), "2026-01-01", "2026-05-30"))
+        assertEquals(listOf("2027-02-28", "2028-02-29"), days(event("2024-02-29T09:00", "yearly"), "2027-01-01", "2028-12-31"))
+        assertEquals(listOf("2026-03-01", "2026-03-02"), days(event("2020-01-01T09:00", "daily", "2026-03-02"), "2026-03-01", "2026-03-31")) // bis einschließlich
+        // So fragt der Termin-Dialog, bevor ein Ende gewählt ist
+        assertEquals(listOf("2026-01-05"), days(event("2026-01-05T09:00", "monthly").put("until", JSONObject.NULL).put("skip", JSONObject.NULL), "2026-01-01", "2026-01-31"))
+        // Jeder Tag einzeln gefragt ergibt dasselbe wie der ganze Zeitraum
+        for (r in Repeat.entries) {
+            val e = event("2024-01-31T23:30", r.key)
+            val single = generateSequence(LocalDate.of(2024, 1, 1)) { it.plusDays(1) }.takeWhile { it.year < 2027 }.flatMap { days(e, "$it", "$it") }.toList()
+            assertEquals(r.key, days(e, "2024-01-01", "2026-12-31"), single)
+        }
+    }
+
+    @Test
+    fun singleDaysOfASeriesCanBeDeleted() {
+        Store.load(File.createTempFile("skip", ".db").apply { delete() })
+        val id = Store.add("calendar", event("2026-01-05T09:00", "weekly", "2026-01-19")).getInt("id")
+        fun e() = Store.list("calendar").single()
+        skipOccurrence(e(), LocalDate.of(2026, 1, 12))
+        assertEquals(listOf("2026-01-05", "2026-01-19"), days(e(), "2026-01-01", "2026-12-31"))
+        skipOccurrence(e(), LocalDate.of(2026, 1, 5))
+        assertThrows(IllegalArgumentException::class.java) { Store.update("calendar", id, JSONObject().put("until", "2026-01-12")) } // nichts mehr übrig
+        skipOccurrence(e(), LocalDate.of(2026, 1, 19))
+        assertEquals(0, Store.list("calendar").size)
+    }
+
+    @Test
+    fun invalidSeriesTasksAndMemoriesAreRejected() {
+        Store.load(File.createTempFile("valid", ".db").apply { delete() })
+        fun rejected(kind: String, item: JSONObject) { assertThrows("$item", IllegalArgumentException::class.java) { Store.add(kind, item) } }
+        rejected("calendar", event("2026-01-05T09:00", "manchmal"))
+        rejected("calendar", event("2026-01-05T09:00", "weekly", "2026-01-04"))
+        rejected("calendar", event("2026-01-05T09:00", "weekly", "bald"))
+        rejected("calendar", event("2026-01-05T09:00", "weekly").put("skip", "2026-01-12"))
+        rejected("tasks", JSONObject().put("due", "2026-01-05"))
+        rejected("tasks", JSONObject().put("title", "x").put("due", "2026-01-05T10:00"))
+        rejected("tasks", JSONObject().put("title", "x").put("remind_at", "2026-01-05"))
+        rejected("memory", JSONObject().put("text", "x".repeat(MAX_MEMORY + 1)))
+        assertTrue(Store.KINDS.all { Store.list(it).isEmpty() })
+        Store.add("tasks", JSONObject().put("title", "x").put("due", "2026-01-05").put("remind_at", "2026-01-05T08:00"))
+    }
+
+    @Test
+    fun undoRestoresEverythingButLaterChanges() {
+        Store.load(File.createTempFile("undo", ".db").apply { delete() })
+        fun all() = Store.KINDS.associateWith { k -> Store.list(k).map { it.toString() } }
+        val list = Store.add("lists", JSONObject().put("name", "Markt")).getInt("id")
+        val milk = Store.add("shopping", JSONObject().put("name", "Milch").put("list", list)).getInt("id")
+        Store.add("shopping", JSONObject().put("name", "Brot").put("list", list))
+        val before = all()
+
+        // Liste samt Artikeln löschen und zurückholen, mit denselben IDs
+        val deleted = mutableListOf<Change>()
+        Store.record(deleted) { Store.remove("lists", list) }
+        assertEquals(0, Store.list("shopping").size)
+        assertTrue(Store.undo(deleted))
+        assertEquals(before, all())
+
+        // Mehrere Schritte am selben Eintrag, dazu neue Liste mit Inhalt
+        val steps = mutableListOf<Change>()
+        Store.record(steps) { Store.update("shopping", milk, JSONObject().put("qty", "1 l")) }
+        Store.record(steps) { Store.update("shopping", milk, JSONObject().put("qty", "2 l").put("done", true)) }
+        val new = Store.record(steps) { Store.add("lists", JSONObject().put("name", "Neu")) }.getInt("id")
+        Store.record(steps) { Store.add("shopping", JSONObject().put("name", "Kerze").put("list", new)) }
+        Store.record(steps) { Store.add("fitness", exercise()) } // legt nebenbei "Mein Plan" an
+        assertTrue(Store.undo(steps))
+        assertEquals(before, all())
+
+        // Der Nutzer war inzwischen selbst dran: Seine Änderungen bleiben
+        val agent = mutableListOf<Change>()
+        Store.record(agent) { Store.update("shopping", milk, JSONObject().put("qty", "3 l")) }
+        val gift = Store.record(agent) { Store.add("lists", JSONObject().put("name", "Geschenke")) }.getInt("id")
+        Store.update("shopping", milk, JSONObject().put("done", true))
+        Store.add("shopping", JSONObject().put("name", "Buch").put("list", gift))
+        assertFalse(Store.undo(agent))
+        assertEquals("3 l", Store.list("shopping").first().getString("qty"))
+        assertEquals(2, Store.list("lists").size)
+
+        // Artikel zurückholen, dessen Liste es nicht mehr gibt: bleibt weg statt unsichtbar in der Datenbank
+        val orphan = mutableListOf<Change>()
+        Store.record(orphan) { Store.remove("shopping", milk) }
+        Store.remove("lists", list)
+        assertFalse(Store.undo(orphan))
+        assertEquals(listOf("Buch"), Store.list("shopping").map { it.getString("name") })
+    }
+
+    @Test
+    fun widgetShowsTheDay() {
+        Store.load(File.createTempFile("widget", ".db").apply { delete() })
+        val monday = LocalDate.of(2026, 12, 21)
+        assertEquals(emptyList<String>(), TodayWidget.lines(monday, null))
+        Store.add("calendar", event("2026-12-21T18:00").put("title", "Kino"))
+        Store.add("calendar", event("2026-12-07T09:05", "biweekly").put("title", "Müll"))
+        Store.add("calendar", event("2026-12-22T09:00"))
+        Store.add("tasks", JSONObject().put("title", "Steuer").put("due", "2026-12-20"))
+        Store.add("tasks", JSONObject().put("title", "Fertig").put("due", "2026-12-20").put("done", true))
+        Store.add("tasks", JSONObject().put("title", "Später").put("due", "2026-12-22"))
+        Store.add("tasks", JSONObject().put("title", "Irgendwann"))
+        val plan = Store.add("fitness", exercise()).getInt("plan")
+        Store.add("shopping", JSONObject().put("name", "Milch"))
+        assertEquals(listOf("09:05  Müll", "18:00  Kino", "☐  Steuer (überfällig)", "Training: eine Übung", "Einkauf: 1 offen"), TodayWidget.lines(monday, plan))
     }
 
     @Test
