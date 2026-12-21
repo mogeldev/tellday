@@ -41,7 +41,7 @@ Technische Dokumentation für Entwickler: Aufbau des Codes, Datenfluss, Datenhal
 | [`Notify.kt`](../app/src/main/java/app/planer/Notify.kt) | `initApp()`, Benachrichtigungen, Planung der Erinnerungen, `AlarmReceiver` (Alarm und Geräteneustart) |
 | [`Markdown.kt`](../app/src/main/java/app/planer/Markdown.kt) | Markdown → `AnnotatedString` für Chat-Antworten |
 | [`Voice.kt`](../app/src/main/java/app/planer/Voice.kt) | Spracheingabe: Modell-Download mit SHA-256-Prüfung, Aufnahme (`AudioRecord`), Aufruf der nativen Erkennung |
-| [`cpp/voice.cpp`](../app/src/main/cpp/voice.cpp) | JNI-Brücke: `nativeOpen` (Modell laden), `nativeRun` (PCM → UTF-8-Text) |
+| [`cpp/voice.cpp`](../app/src/main/cpp/voice.cpp) | JNI-Brücke: `nativeInit` (CPU-Variante wählen), `nativeOpen`/`nativeClose` (Modell laden, freigeben), `nativeRun` (PCM → UTF-8-Text) |
 | [`cpp/CMakeLists.txt`](../app/src/main/cpp/CMakeLists.txt) | baut `libplaner_voice.so` aus voice.cpp + transcribe.cpp |
 | `cpp/transcribe.cpp/` | übernommene Engine (MIT), Stand in `VENDORED_FROM` |
 | [`AndroidManifest.xml`](../app/src/main/AndroidManifest.xml) | Berechtigungen, Activity, Receiver, Cleartext-Freigabe |
@@ -58,7 +58,7 @@ Technische Dokumentation für Entwickler: Aufbau des Codes, Datenfluss, Datenhal
                          │ liest Store.version              ┌────────────┐
                          │ (Recomposition)                  │   Store    │──► planer.db (SQLite)
                          │                                  └─────┬──────┘
-  Nutzer ──Chat──► Agent.send ──► LLM-API                         │ onChange()
+  Nutzer ──Chat──► Chat.send ───► LLM-API                         │ onChange()
                          │   ◄── tool_calls                       ▼
                          └──► Agent.runTool ──► Store …     Notify.sync ──► AlarmManager
                                             ──► search/fetch (Internet)          │
@@ -82,12 +82,12 @@ Datei: `/data/data/app.planer/databases/planer.db`, geöffnet mit `SQLiteDatabas
 ```sql
 CREATE TABLE IF NOT EXISTS items (
   id   INTEGER PRIMARY KEY AUTOINCREMENT,
-  kind TEXT NOT NULL,   -- 'shopping' | 'fitness' | 'calendar' | 'notes'
+  kind TEXT NOT NULL,   -- 'lists' | 'shopping' | 'plans' | 'fitness' | 'calendar' | 'notes'
   data TEXT NOT NULL    -- Felder des Eintrags als JSON-Objekt (ohne id)
 );
 ```
 
-**Warum eine Tabelle mit JSON-Spalte?** Die vier Listen haben verschiedene, teils freie Felder, und der Agent darf zusätzliche Felder speichern. Eine Tabelle mit JSON hält das Schema stabil und `Store` klein. Abfragen laufen nur nach `kind` und `id`, beide sind eigene Spalten.
+**Warum eine Tabelle mit JSON-Spalte?** Die Listen haben verschiedene, teils freie Felder, und der Agent darf zusätzliche Felder speichern. Eine Tabelle mit JSON hält das Schema stabil und `Store` klein. Abfragen laufen nur nach `kind` und `id`, beide sind eigene Spalten.
 
 **Warum `AUTOINCREMENT`?** Der Agent merkt sich IDs über mehrere Schritte. Ohne `AUTOINCREMENT` könnte SQLite die ID eines gelöschten Eintrags neu vergeben, und der Agent würde dann den falschen Eintrag ändern.
 
@@ -99,7 +99,7 @@ CREATE TABLE IF NOT EXISTS items (
 | `list(kind)` | Alle Einträge der Liste nach `id` sortiert. Jeder Eintrag ist ein neues `JSONObject` mit `id`. |
 | `add(kind, item)` | Entfernt `null`-Felder und eine mitgegebene `id`, validiert, fügt ein, gibt den Eintrag mit neuer `id` zurück. |
 | `update(kind, id, fields)` | Führt Felder zusammen (`null` = Feld entfernen, `id` wird ignoriert), validiert das **Ergebnis**, speichert. `null`, wenn nicht gefunden. |
-| `remove(kind, id)` | Löscht. `true`, wenn etwas gelöscht wurde. |
+| `remove(kind, id)` | Löscht. `true`, wenn etwas gelöscht wurde. Eine Einkaufsliste oder ein Trainingsplan wird in einer Transaktion samt Inhalt gelöscht. |
 
 Jede erfolgreiche Änderung erhöht `version`. Änderungen am Kalender rufen zusätzlich `onChange()` auf (Erinnerungen neu planen). Ungültige Eingaben lösen eine `IllegalArgumentException` aus und ändern nichts.
 
@@ -107,30 +107,36 @@ Jede erfolgreiche Änderung erhöht `version`. Änderungen am Kalender rufen zus
 
 | Liste | Pflichtfelder | Zusatzregel |
 |-------|---------------|-------------|
-| shopping | `name` | – |
-| fitness | `exercise`, `day` | `day` ∈ Mo…So; `sets`, `reps`, `weight` nur als Zahl |
+| lists | `name` | – |
+| shopping | `name` | `list` ist die `id` eines Eintrags aus `lists`. Fehlt sie, gilt die einzige Liste (bei keiner legt `Store` „Einkaufsliste“ an, bei mehreren kommt ein Fehler) |
+| plans | `name` | – |
+| fitness | `exercise`, `day` | `plan` ist die `id` eines Eintrags aus `plans`, sonst wie `list` (Standardname „Mein Plan“); `day` ∈ Mo…So; `sets`, `reps`, `weight` nur als Zahl |
 | calendar | `title`, `start` | `start` per `LocalDateTime.parse` lesbar (`yyyy-MM-ddTHH:mm[:ss]`); `remind_min` nur als Zahl |
-| notes | `text` | – |
+| notes | `title` oder `text` | `edited` (letzte Änderung) setzt `Store` bei jedem Speichern selbst |
+
+**Übernahme alter Daten:** `load` ordnet Artikel ohne `list` und Übungen ohne `plan` (Versionen mit nur einer Liste) der ersten Liste bzw. dem ersten Plan zu. Welche Einträge zu welcher Gruppe gehören, steht in `Store.GROUPS`.
 
 ### Chatverlauf
 
-`/data/data/app.planer/files/chat.json`: JSON-Array der Nachrichten im OpenAI-Format (ohne System-Prompt). Geschrieben nach der Nutzer-Nachricht, nach jedem fertigen Durchlauf, am Ende und beim Leeren, über `android.util.AtomicFile`: Wird die App mitten im Schreiben beendet, bleibt die alte Datei gültig. Bilder stecken als Data-URL (Base64) in den Nachrichten, aber nur in den letzten 3 Nutzer-Nachrichten. Ältere ersetzt `send` durch den Text `[Bild]`, damit die Datei klein bleibt.
+`/data/data/app.planer/files/chats/<Zeitstempel>.json`, eine Datei je Chat: erste Zeile Kopfdaten `{title, updated, context, model}` (`model`: `{provider, id, context}`), zweite Zeile das JSON-Array der Nachrichten im OpenAI-Format (ohne System-Prompt). Für die Chat-Liste liest die App nur die erste Zeile, den Verlauf erst beim Öffnen. Ein leerer Chat hat noch keine Datei. Ein `chat.json` aus Versionen mit nur einem Chat übernimmt `Agent.load`. Geschrieben nach der Nutzer-Nachricht, nach jedem fertigen Durchlauf, am Ende und beim Umbenennen, über `android.util.AtomicFile`: Wird die App mitten im Schreiben beendet, bleibt die alte Datei gültig. Bilder stecken als Data-URL (Base64) in den Nachrichten, aber nur in den letzten 3 Nutzer-Nachrichten. Ältere ersetzt `send` durch den Text `[Bild]`, damit die Datei klein bleibt.
 
 ### Einstellungen
 
-SharedPreferences `settings`, Schlüssel `base_url`, `api_key`, `model`.
+SharedPreferences `settings`, Schlüssel `providers` (JSON-Array der KI-Schnittstellen: `{id, name, url, key}`), `speech_model` (Name aus `SpeechModel`), `last_model` (Vorgabe für neue Chats: `{provider, id, context}`, `context` 0 = Größe unbekannt), `list` und `plan` (zuletzt gewählte Einkaufsliste und Trainingsplan). Die einzelne Schnittstelle aus älteren Versionen (`base_url`, `api_key`, `model`) übernimmt `Agent.loadProviders`.
 
 ---
 
 ## KI-Agent
 
-Ablauf von `Agent.send(ctx, text, image)`, alles im App-weiten `CoroutineScope(SupervisorJob() + Dispatchers.Main)`:
+Jeder Chat ist ein `Chat`-Objekt mit eigenem Verlauf, `busy` und `error`; mehrere können gleichzeitig arbeiten. `Agent` hält die Liste (`chats`) und den offenen Chat (`current`).
+
+Ablauf von `Chat.send(ctx, text, image)`, alles im App-weiten `CoroutineScope(SupervisorJob() + Dispatchers.Main)`:
 
 1. Mit Bild: Bild auf einem IO-Thread laden, verkleinern und kodieren ([Bilder](#bilder)).
 2. Nutzer-Nachricht an `history` hängen, Bilder außerhalb der letzten 3 Nutzer-Nachrichten durch `[Bild]` ersetzen, speichern.
 3. Bis zu `MAX_STEPS` (12) Mal:
-   - Nachrichten zusammenstellen: System-Prompt + `history` ab der 20.-letzten Nutzer-Nachricht. Der Schnitt liegt immer vor einer Nutzer-Nachricht, damit keine `tool`-Nachricht ohne ihren `tool_calls`-Aufruf verschickt wird.
-   - `chat()` auf IO: `POST {base_url}/chat/completions` mit `model`, `messages`, `tools`.
+   - Nachrichten zusammenstellen: System-Prompt + die neuesten Runden aus `history`, die ins Kontextfenster passen (`Chat.fitting`; das kleinere aus `Chat.context` und `Chat.modelLimit`, abzüglich System-Prompt, Tools und Platz für die Antwort). Der Schnitt liegt immer vor einer Nutzer-Nachricht, damit keine `tool`-Nachricht ohne ihren `tool_calls`-Aufruf verschickt wird.
+   - `Agent.request()` auf IO: `POST {url}/chat/completions` an die Schnittstelle des Chats mit `model`, `messages`, `tools`.
    - Antwort (`choices[0].message`) unverändert an `history` hängen.
    - Ohne `tool_calls` fertig. Sonst jedes Tool per `runTool()` auf IO ausführen und das Ergebnis als `{"role":"tool","tool_call_id":…}` anhängen und speichern.
 4. **Fehler:** `error` setzen und nur den angefangenen Durchlauf verwerfen. `tool_calls` ohne Antworten würden sonst jede weitere Anfrage mit HTTP 400 scheitern lassen. Fertige Durchläufe bleiben im Verlauf, damit das Modell beim nächsten Versuch weiß, was es schon geändert hat.
@@ -180,8 +186,8 @@ Offline-Spracherkennung für Deutsch und Englisch, die das Ergebnis ins Chat-Ein
 MainActivity (Mikrofon-Button)
    │  RECORD_AUDIO prüfen/anfragen
    ▼
-Voice.toggle() ──► ensureModel()  ── HTTPS ──► huggingface.co (einmalig, 85 MB)
-   │                 └─ SHA-256 prüfen → noBackupFilesDir/whisper-base-Q8_0.gguf
+Voice.toggle() ──► ensureModel()  ── HTTPS ──► huggingface.co (einmalig je Modell)
+   │                 └─ SHA-256 prüfen → noBackupFilesDir/<Datei des Modells>
    ├─► record()      AudioRecord, 16 kHz, mono, PCM float, bis Stopp oder 120 s
    └─► nativeRun()   JNI → transcribe_run(session, pcm, language="de,en")
                       └─ transcribe.cpp + ggml (CPU) → UTF-8-Text
@@ -192,28 +198,44 @@ Voice.toggle() ──► ensureModel()  ── HTTPS ──► huggingface.co (e
 - **transcribe.cpp** ist eine C/C++-Bibliothek für Spracherkennung auf Basis von ggml (MIT). Sie wurde aus `gitlab.futo.org/keyboard/transcribe.cpp` übernommen, ohne Änderungen am Code. Nur nie Gebautes ist entfernt: die GPU-Backends unter `ggml/src/` (CUDA, Vulkan, Metal usw., übrig bleibt `ggml-cpu`) und `ggml/{examples,tests,docs,ci,scripts}`. Den Commit nennt `app/src/main/cpp/transcribe.cpp/VENDORED_FROM`.
 - Übernommen sind nur `CMakeLists.txt`, `cmake/`, `include/`, `src/`, `ggml/` und die Lizenzdateien. Beispiele, Tests, Docs und Audio-Samples fehlen.
 - Aus der FUTO-Voice-Input-App selbst (FUTO Source First License, nur nicht-kommerziell) stammt **kein** Code. JNI-Brücke, Aufnahme und Download sind eigene Implementierungen.
-- Genutzte C-API: `transcribe_open` → `transcribe_run_params_init` → `transcribe_run` → `transcribe_full_text`. Die Session (inkl. Modell) wird beim ersten Diktat geöffnet und bis zum Prozessende behalten. Spätere Diktate sparen sich so das Laden.
+- Genutzte C-API: `transcribe_open` → `transcribe_run_params_init` → `transcribe_run` → `transcribe_full_text`. Die Session (inkl. Modell) wird beim ersten Diktat geöffnet und bis zum Prozessende oder Modellwechsel (`transcribe_close`) behalten. Spätere Diktate sparen sich so das Laden.
 
-### Modell
+### Modelle
+
+`SpeechModel` in `Voice.kt` nennt je Modell Datei, Größe, SHA-256 und nötigen Arbeitsspeicher. Die Wahl steht in den SharedPreferences unter `speech_model`.
 
 | | |
 |-|-|
-| Modell | Whisper base, mehrsprachig, Q8_0 (`whisper-base-Q8_0.gguf`) |
-| Quelle | `https://huggingface.co/handy-computer/whisper-base-gguf` |
-| Größe | 84 962 880 Byte |
-| SHA-256 | `81c069428bc8a24551a8169cf31cf09bcfd9d4cf50389ae281323c9aa9648c81` |
-| Lizenz | Apache-2.0 (laut Modellkarte) |
-| Ablage | `noBackupFilesDir/whisper-base-Q8_0.gguf` (Zwischenstand `.part`). Nicht in `filesDir`: Androids Cloud-Backup sichert höchstens 25 MB je App, mit dem Modell würde gar nichts mehr gesichert. `initApp` verschiebt ein Modell aus älteren Versionen. |
+| Whisper base (Vorgabe) | `whisper-base-Q8_0.gguf`, Apache-2.0 |
+| Whisper small | `whisper-small-Q8_0.gguf`, Apache-2.0 |
+| Whisper medium | `whisper-medium-Q4_K_M.gguf`, Apache-2.0 |
+| Parakeet TDT 0.6b v3 | `parakeet-tdt-0.6b-v3-Q4_K_M.gguf`, CC BY 4.0 (NVIDIA) |
+| Quelle | `https://huggingface.co/handy-computer/<Modell>-gguf` |
+| Ablage | `noBackupFilesDir` (Zwischenstand `.part`). Nicht in `filesDir`: Androids Cloud-Backup sichert höchstens 25 MB je App, mit dem Modell würde gar nichts mehr gesichert. `initApp` verschiebt ein Modell aus älteren Versionen. |
+
+**Handy-Prüfung:** `Phone.read` liest Arbeitsspeicher (`ActivityManager.MemoryInfo.totalMem`), freien Speicherplatz, Kerne und die Prozessor-Merkmale aus `/proc/cpuinfo` (ohne `asimddp` gilt er als alt). `SpeechModel.problem` macht daraus die Warnung im Dialog.
+
+Gemessen im Emulator (x86_64, 4 Kerne eines Ryzen 7 5700X; auf Handys dauert es länger):
+
+| Modell | 9 s Sprache | 120 s Sprache | Spitze Arbeitsspeicher der App |
+|--------|-------------|---------------|--------------------------------|
+| Whisper base | 1,3 s | 8,5 s | 360 MB |
+| Whisper small | 4,7 s | 27,7 s | 600 MB |
+| Whisper medium | 28 s | 142 s | 950 MB |
+| Parakeet v3 | 2,7 s | 40,1 s | 1,1 GB bei 9 s, 1,9 GB bei 120 s |
 
 **Warum zur Laufzeit laden statt in die APK packen?** Die APK bleibt klein, und wer nie diktiert, lädt nichts. Die Prüfsumme sorgt dafür, dass der native Parser nur genau diese Datei zu sehen bekommt.
 
-**Sprachen:** `language = "de,en"` gibt der Engine beide Sprach-Token als Hinweis. Sie wählt nur zwischen Deutsch und Englisch, statt aus 99 Sprachen zu raten.
+**Sprachen:** `language = "de,en"` gibt der Engine beide Sprach-Token als Hinweis. Whisper wählt dann nur zwischen Deutsch und Englisch, statt aus 99 Sprachen zu raten. Parakeet nutzt den Hinweis nicht, es erkennt 25 europäische Sprachen von selbst.
 
 ### Build
 
 - `app/build.gradle.kts`: `externalNativeBuild.cmake` (CMake 3.22.1), `ndkVersion = "30.0.16248370"` (dieselbe Version, mit der FUTO die Engine baut), `abiFilters = arm64-v8a, x86_64`.
 - `-DCMAKE_BUILD_TYPE=Release` wird immer übergeben. Im Debug-Build wäre die Erkennung sonst um ein Vielfaches langsamer.
 - In `cpp/CMakeLists.txt` werden Beispiele, Tests, Tools und System-BLAS der Engine abgeschaltet. Gelinkt werden `transcribe` (bringt ggml mit) und `log`.
+- **CPU-Varianten (nur arm64):** `ggml-cpu` wird siebenmal gebaut (`GGML_BACKEND_DL`, `GGML_CPU_ALL_VARIANTS`), von ARMv8.0 bis ARMv9.2 mit dotprod, fp16, i8mm, SVE. `nativeInit` übergibt den Bibliotheks-Ordner der App an `transcribe_init_backends`; die Engine fragt den Prozessor ab und lädt die beste passende `libggml-cpu-android_*.so`. Varianten, die der Prozessor nicht kann, lehnt sie ab.
+- Dafür nötig: `ANDROID_STL=c++_shared` (mehrere Bibliotheken teilen sich eine C++-Laufzeit), `useLegacyPackaging = true` (Bibliotheken liegen entpackt in einem Ordner) und `asr4all_stubs.cpp` (die ungenutzte Modellfamilie asr4all ruft ggml-cpu direkt auf, das ließe sich sonst nicht linken).
+- x86_64 (Emulator) enthält eine einzige, statisch gelinkte Variante mit AVX2. Der Emulator führt mit `adb install --abi arm64-v8a` auch die ARM-Fassung aus, meldet aber kein dotprod und nutzt deshalb immer die ARMv8.0-Variante. Die schnellen Varianten lassen sich nur auf einem echten Handy prüfen.
 - Ergebnis: `libplaner_voice.so` je ABI, geladen per `System.loadLibrary("planer_voice")` beim ersten Diktat.
 
 ### Threads und Zustand
@@ -262,7 +284,9 @@ Voice.toggle() ──► ensureModel()  ── HTTPS ──► huggingface.co (e
 ## Oberfläche
 
 - `App()`: `Scaffold` mit `NavigationBar` (5 Tabs). Der Inhalt bekommt `padding` + `consumeWindowInsets` + `imePadding`, damit Edge-to-Edge (targetSdk 35) und Tastatur korrekt funktionieren.
-- Jeder Tab ist eine Composable-Funktion. Dialoge (`FitnessDialog`, `EventDialog`, `NoteDialog`, `SettingsDialog`) nutzen `AlertDialog`.
+- Jeder Tab ist eine Composable-Funktion. Dialoge (`FitnessDialog`, `EventDialog`, `SettingsDialog`) nutzen `AlertDialog`.
+- **Mehrere Listen/Pläne:** `GroupTab` ist der gemeinsame Rahmen für Einkauf und Fitness (auswählen, anlegen, umbenennen, löschen).
+- **Notizen:** `NoteGrid` zeigt Karten im Staggered Grid, gruppiert nach `edited` (Heute, Letzte 7 Tage, Älter). `NoteEditor` füllt den ganzen Tab und speichert ohne Knopf: beim Verlassen (`onDispose`, also auch beim Tabwechsel) und bei `ON_STOP`. Den Hintergrund zeichnet `notesBackdrop()` aus den Theme-Farben, ohne Bilddatei.
 - **Anlegen/Bearbeiten-Muster:** Der Dialog bekommt ein `JSONObject`. Ohne `id` legt er an, mit `id` bearbeitet er (Hilfsfunktion `upsert`). Geleerte optionale Felder werden als `JSONObject.NULL` übergeben und dadurch entfernt. Hat der Agent den Eintrag inzwischen gelöscht, legt `upsert` ihn neu an.
 - **Kein Textverlust:** `configChanges` im Manifest verhindert, dass Drehen oder der Wechsel in den Dunkelmodus die Activity neu erzeugt. Ein Tipp neben einen Dialog schließt ihn nicht.
 - Theme: `lightColorScheme`/`darkColorScheme` je nach Systemeinstellung.
@@ -296,7 +320,7 @@ Keine Speicher- oder Foto-Berechtigung: `MediaStore.Downloads` und der Foto-Pick
 | Sprachmodell | Wird per HTTPS geladen und vor der Nutzung per SHA-256 geprüft | – |
 | Sprachaufnahmen | Bleiben im Speicher, werden nicht gespeichert und nicht gesendet | – |
 | Eingaben vom Modell | Werden validiert (`Store.validate`), URLs auf http(s) begrenzt, Dateinamen bereinigt | – |
-| Prompt-Injection | Webinhalte und Bilder gehen ungefiltert ans Modell, das alle Listen ändern kann. Hinausschicken kann es sie per `fetch_url` nicht: erlaubt sind nur Adressen aus `web_search` oder aus Nutzer-Nachrichten (`Agent.mayFetch`) | Bestätigung vor Löschen, Tool-Freigaben pro Sitzung |
+| Prompt-Injection | Webinhalte und Bilder gehen ungefiltert ans Modell, das alle Listen ändern kann. Hinausschicken kann es sie per `fetch_url` nicht: erlaubt sind nur Adressen aus `web_search` oder aus Nutzer-Nachrichten (`Chat.mayFetch`) | Bestätigung vor Löschen, Tool-Freigaben pro Sitzung |
 | Datenabfluss | An den Anbieter gehen Chatverlauf, Bilder und alles, was der Agent per Tool liest | vertrauenswürdigen/lokalen Anbieter wählen |
 | Backup | Android-Auto-Backup ist nicht deaktiviert, die App-Daten können in die Cloud-Sicherung gelangen | `android:allowBackup="false"` oder Backup-Regeln |
 
@@ -311,10 +335,21 @@ Keine Speicher- oder Foto-Berechtigung: `MediaStore.Downloads` und der Foto-Pick
 | Test | Prüft |
 |------|-------|
 | `StoreTest.crudValidationAndPersistence` | Anlegen, Ändern (id unveränderlich), Löschen, `null` entfernt Felder, Ablehnung ungültiger Termine/Wochentage/leerer Pflichtfelder/unbekannter Listen, Persistenz über Schließen/Öffnen, keine ID-Wiederverwendung |
+| `StoreTest.exercisesBelongToAPlanAndGoWithIt` | Übung braucht einen gültigen Plan, Löschen eines Plans nimmt nur seine Übungen mit |
+| `StoreTest.shoppingItemsBelongToAListAndGoWithIt` | Dasselbe für Artikel und Einkaufslisten, inklusive Verschieben |
+| `StoreTest.entriesFromOldVersionsMoveIntoAListAndAPlan` | Artikel und Übungen aus alten Versionen landen in einer Liste bzw. einem Plan, auch mit ungültigen Altwerten |
+| `StoreTest.notesNeedTitleOrTextAndRememberLastEdit` | Leere Notiz wird abgelehnt, `edited` setzt immer die App |
 | `StoreTest.toolDefinitionsAreValidJson` | `TOOLS` ist gültiges JSON mit 9 Funktionen und Parametern |
 | `AgentToolsTest.reminderIsScheduledBeforeStart` | `Notify.sync` setzt den Alarm auf Start − `remind_min` |
 | `AgentToolsTest.onlyTheNextHundredRemindersGetAnAlarm` | Höchstens 100 Alarme, und zwar die nächsten |
 | `AgentToolsTest.missedReminderIsShownAfterRebootButNotAfterTimezoneChange` | Verpasste Erinnerung kommt nach dem Neustart, nicht beim Zeitzonenwechsel |
+| `AgentToolsTest.chatsAreKeptApartAndSurviveARestart` | Mehrere Chats, Übernahme von `chat.json`, Neustart, Löschen |
+| `AgentToolsTest.unreadableChatIsNeverOverwritten` | Eine kaputte Chat-Datei wird nicht überschrieben |
+| `AgentToolsTest.warnsWhenThePhoneIsTooWeakForASpeechModel` | Warnung bei zu wenig Arbeitsspeicher, Speicherplatz oder altem Prozessor; Modellwahl bleibt gespeichert |
+| `AgentToolsTest.oldSingleInterfaceIsKept` | Schnittstelle, Key und Modell aus älteren Versionen bleiben erhalten |
+| `AgentToolsTest.eachChatUsesItsOwnModelAndCanSwitchProvider` | Modell je Chat, Wechsel des Anbieters mitten im Chat, gelöschte Schnittstelle |
+| `AgentToolsTest.modelsComeFromTheProviderWithTheirContext` | Modell-Liste vom Anbieter, mit und ohne Kontextgröße |
+| `AgentToolsTest.contextWindowDropsOnlyTheOldestRounds` | Kontextfenster von Chat und Modell, Schnitt nur zwischen Runden |
 | `AgentToolsTest.failedRoundKeepsFinishedToolCallsAndDropsOldImages` | Agent-Schleife gegen einen lokalen Mini-Server: nach HTTP 500 bleibt der fertige Durchlauf erhalten, alte Bilder werden ersetzt |
 | `AgentToolsTest.fetchOnlyOpensAddressesFromSearchOrUser` | `fetch_url` lehnt Adressen ab, die weder aus der Suche noch vom Nutzer stammen |
 | `AgentToolsTest.searchResultWithoutSnippetDoesNotShiftTheOthers` | Suchtreffer ohne Snippet verschiebt die anderen nicht |
@@ -356,9 +391,9 @@ Bewusste Vereinfachungen. Im Code sind sie mit `shortcut:` markiert.
 | Stelle | Grenze | Umstellen, wenn … |
 |--------|--------|-------------------|
 | `search()` | Liest das HTML von DuckDuckGo aus und bricht bei Layoutänderung oder Drosselung | Suche unzuverlässig wird → SearXNG/Brave/Tavily-API |
-| `Agent.send` | Nur die letzten 20 Runden gehen an das Modell | längerer Kontext nötig ist → ältere Runden zusammenfassen |
+| `Chat.fitting` | Tokens sind geschätzt (3 Zeichen je Token, 1.500 je Bild); was nicht ins Kontextfenster passt, fällt weg | Schätzung zu ungenau → Tokenizer des Modells; Älteres wichtig → zusammenfassen |
 | `markdown()` | Keine Tabellen, Zitate, verschachtelte Formatierung | Modelle oft Tabellen liefern → Markdown-Bibliothek |
-| `chat.json` | Nur die letzten 3 Nutzer-Nachrichten behalten ihr Bild, der Text wächst bis „Neuer Chat“ | alte Bilder sichtbar bleiben sollen → Bilder separat speichern |
+| `chats/*.json` | Nur die letzten 3 Nutzer-Nachrichten eines Chats behalten ihr Bild | alte Bilder sichtbar bleiben sollen → Bilder separat speichern |
 | `Notify.catchUp()` | Nach einem Neustart kommen auch schon gezeigte Erinnerungen erneut, solange der Termin bevorsteht | das stört → gezeigte IDs merken |
 | Spracheingabe | Erst aufnehmen, dann erkennen, kein Live-Text während des Sprechens; max. 120 s | Live-Anzeige gewünscht → Streaming-API von transcribe.cpp (`transcribe_stream_begin`) |
 | Spracheingabe | Nur arm64-v8a und x86_64 gebaut | ältere 32-Bit-Geräte unterstützt werden sollen → `armeabi-v7a` in `abiFilters` |
@@ -373,7 +408,7 @@ Bewusste Vereinfachungen. Im Code sind sie mit `shortcut:` markiert.
 
 1. `Store.KINDS` und `Store.REQUIRED` ergänzen (ggf. Zusatzregel in `validate`).
 2. In `TOOLS` (Agent.kt) die Felder in der Beschreibung von `add_item` nennen. Die `enum`s kommen aus `Store.KINDS`.
-3. Neuen Tab in `App()` (Liste `tabs` + `when`) und eine Composable nach dem Muster von `NotesTab` anlegen.
+3. Neuen Tab in `App()` (Liste `tabs` + `when`) und eine Composable nach dem Muster von `CalendarTab` anlegen (mit mehreren Listen: `GroupTab` nutzen und `Store.GROUPS` ergänzen).
 4. Test in `StoreTest` ergänzen.
 
 **Neues Tool**
@@ -385,6 +420,6 @@ Bewusste Vereinfachungen. Im Code sind sie mit `shortcut:` markiert.
 
 **System-Prompt ändern:** `Agent.system()`.
 
-**Anderes Sprachmodell** (z. B. Whisper small für bessere Erkennung, 257 MB): In `Voice.kt` `MODEL_URL`, `MODEL_SHA256` und `MODEL_FILE` anpassen. Die SHA-256 steht in der Hugging-Face-API (`/api/models/<repo>/tree/main`, Feld `oid` der Datei). Verfügbare Modelle stehen in `docs/models/` des transcribe.cpp-Repositorys.
+**Weiteres Sprachmodell:** In `Voice.kt` einen Eintrag in `SpeechModel` ergänzen. Die SHA-256 steht in der Hugging-Face-API (`/api/models/<repo>/tree/main`, Feld `oid` der Datei). Verfügbare Modelle stehen in `docs/models/` des transcribe.cpp-Repositorys.
 
-**transcribe.cpp aktualisieren:** Die Ordner `CMakeLists.txt`, `cmake/`, `include/`, `src/`, `ggml/` und die Lizenzdateien aus dem Upstream-Repo nach `app/src/main/cpp/transcribe.cpp/` kopieren und `VENDORED_FROM` aktualisieren. Die GPU-Backend-Ordner unter `ggml/src/` außer `ggml-cpu` und die Ordner `ggml/{examples,tests,docs,ci,scripts}` wieder weglassen. Danach prüfen, ob sich die C-API in `include/transcribe.h` geändert hat.
+**transcribe.cpp aktualisieren:** Die Ordner `CMakeLists.txt`, `cmake/`, `include/`, `src/`, `ggml/` und die Lizenzdateien aus dem Upstream-Repo nach `app/src/main/cpp/transcribe.cpp/` kopieren und `VENDORED_FROM` aktualisieren. Die GPU-Backend-Ordner unter `ggml/src/` außer `ggml-cpu` und die Ordner `ggml/{examples,tests,docs,ci,scripts}` wieder weglassen. Meldet der Linker für arm64 fehlende `ggml_…`-Funktionen, `asr4all_stubs.cpp` anpassen; braucht asr4all sie nicht mehr, die Datei löschen. Danach prüfen, ob sich die C-API in `include/transcribe.h` geändert hat.

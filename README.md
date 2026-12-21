@@ -7,8 +7,8 @@ Android-App zur persönlichen Planung mit eingebautem KI-Assistenten. Einkaufsli
 | Tab | Inhalt |
 |-----|--------|
 | **Chat** | Unterhaltung mit dem KI-Agenten. Spracheingabe offline (Deutsch/Englisch), Bilder mitschicken (z. B. Foto eines Rezepts oder Zettels). Antworten mit Markdown, Links anklickbar, erzeugte Dateien direkt öffnen. |
-| **Einkauf** | Einkaufsliste mit Abhaken und „Erledigte löschen“. |
-| **Fitness** | Wochenplan (Mo–So) mit Übungen aus einem Katalog, Sätzen, Wiederholungen und Gewicht. |
+| **Einkauf** | Mehrere Einkaufslisten mit Abhaken und „Erledigte löschen“. |
+| **Fitness** | Mehrere Trainingspläne, jeder als Woche (Mo–So) mit Übungen aus einem Katalog, Sätzen, Wiederholungen und Gewicht. |
 | **Kalender** | Monatsansicht, Termine pro Tag, Erinnerung „X Minuten vorher“ als Push-Benachrichtigung. |
 | **Notizen** | Freie Notizen mit Titel und Text. |
 
@@ -18,7 +18,7 @@ Außerdem:
 - Websuche (DuckDuckGo) und Abruf von Webseiten durch den Agenten.
 - Dateiausgabe als PDF oder TXT in den öffentlichen Ordner **Download**.
 - Daten lokal in SQLite, Chatverlauf bleibt über Neustarts erhalten.
-- Spracheingabe komplett auf dem Gerät mit [transcribe.cpp](https://gitlab.futo.org/keyboard/transcribe.cpp) und Whisper base. Das Modell (85 MB) wird beim ersten Gebrauch geladen.
+- Spracheingabe komplett auf dem Gerät mit [transcribe.cpp](https://gitlab.futo.org/keyboard/transcribe.cpp) und wählbarem Modell: Whisper base (85 MB), Whisper small (270 MB), Whisper medium (504 MB) oder Parakeet v3 (485 MB). Es wird beim ersten Gebrauch geladen. Die App warnt, wenn das Handy für ein Modell zu schwach ist.
 
 ## Dokumentation
 
@@ -75,7 +75,7 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 
 Alternativ die APK aufs Gerät kopieren und dort öffnen („Installation aus unbekannten Quellen“ für den Dateimanager erlauben).
 
-Beim ersten Start fragt die App nach der Erlaubnis für Benachrichtigungen und öffnet die KI-Einstellungen. Siehe [docs/BEDIENUNG.md](docs/BEDIENUNG.md#erster-start).
+Beim ersten Start fragt die App nach der Erlaubnis für Benachrichtigungen und öffnet die Eingabe der KI-Schnittstelle. Siehe [docs/BEDIENUNG.md](docs/BEDIENUNG.md#erster-start).
 
 ## Projektstruktur
 
@@ -94,6 +94,7 @@ Beim ersten Start fragt die App nach der Erlaubnis für Benachrichtigungen und �
         │   ├── cpp/
         │   │   ├── CMakeLists.txt    ← nativer Build
         │   │   ├── voice.cpp         ← JNI-Brücke zur Sprach-Engine
+        │   │   ├── asr4all_stubs.cpp ← Platzhalter für einen ungenutzten Teil der Engine (arm64)
         │   │   └── transcribe.cpp/   ← Sprach-Engine (MIT, unverändert übernommen)
         │   └── java/app/planer/
         │       ├── MainActivity.kt   ← komplette Oberfläche (Compose)
@@ -118,7 +119,8 @@ Beim ersten Start fragt die App nach der Erlaubnis für Benachrichtigungen und �
 | Komponente | Lizenz | Wo |
 |------------|--------|----|
 | transcribe.cpp (inkl. ggml, miniz) | MIT | `app/src/main/cpp/transcribe.cpp/LICENSE`, `THIRD-PARTY-LICENSES.md` |
-| Whisper base (GGUF, Q8_0) | Apache-2.0 laut Modellkarte (Original von OpenAI) | wird zur Laufzeit von Hugging Face geladen |
+| Whisper base, small (GGUF, Q8_0) und medium (GGUF, Q4_K_M) | Apache-2.0 laut Modellkarte (Original von OpenAI) | wird zur Laufzeit von Hugging Face geladen |
+| Parakeet TDT 0.6b v3 von NVIDIA (GGUF, Q4_K_M) | CC BY 4.0 laut Modellkarte | wird zur Laufzeit von Hugging Face geladen |
 
 Aus der FUTO-Voice-Input-App (FUTO Source First License, nur nicht-kommerziell) wurde **kein** Code übernommen, nur die MIT-lizenzierte Engine, auf der sie aufbaut.
 

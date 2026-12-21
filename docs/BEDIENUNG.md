@@ -20,13 +20,13 @@ Diese Anleitung beschreibt die App aus Nutzersicht: Einrichtung, die fünf Tabs 
 ## Erster Start
 
 1. **Benachrichtigungen erlauben.** Ab Android 13 fragt die App beim Start danach. Ohne diese Erlaubnis gibt es keine Termin-Erinnerungen und keine Hinweise vom Agenten. Nachträglich: *Einstellungen → Apps → Tellday → Benachrichtigungen*.
-2. **KI-Schnittstelle einrichten.** Der Dialog „KI-Schnittstelle“ öffnet sich beim ersten Start automatisch und ist später über das Zahnrad im Chat-Tab erreichbar.
+2. **KI-Schnittstelle einrichten.** Der Dialog „Neue KI-Schnittstelle“ öffnet sich beim ersten Start automatisch. Nach „Speichern“ und „Fertig“ wählst du das Modell. Später findest du alles im Chat-Tab unter **⋮ → KI-Schnittstellen**.
 
 | Feld | Bedeutung | Standard |
 |------|-----------|----------|
+| Name | Frei wählbar, damit du mehrere Schnittstellen unterscheiden kannst | Adresse des Anbieters |
 | Base-URL | Basisadresse der OpenAI-kompatiblen API, **ohne** `/chat/completions` | `https://api.openai.com/v1` |
 | API-Key | Schlüssel des Anbieters. Bei lokalen Servern ohne Anmeldung leer lassen. | leer |
-| Modell | Modellname, wie ihn der Anbieter erwartet | `gpt-4o-mini` |
 
 Die Base-URL muss mit `http://` oder `https://` beginnen, sonst bleibt „Speichern“ gesperrt. Konkrete Beispiele für OpenAI, Ollama, LM Studio und andere stehen in [AGENT.md](AGENT.md#anbieter-einrichten).
 
@@ -47,12 +47,36 @@ Der Chat-Tab ist die Zentrale: Alles, was die anderen Tabs können, kann der Age
 - Antworten werden mit Markdown formatiert: Überschriften, Listen, **fett**, *kursiv*, `Code`, Codeblöcke und Links. Links lassen sich antippen.
 - Antworttext lässt sich durch langes Drücken markieren und kopieren.
 - Erzeugt der Agent eine Datei, erscheint im Verlauf ein Chip **„Öffnen: Download/…“**.
-- **↻ (Neuer Chat)** löscht den Verlauf. Die Einträge in den Listen bleiben erhalten.
-- **⚙ (Zahnrad)** öffnet die KI-Einstellungen.
+- **⋮ → KI-Schnittstellen** zeigt alle eingetragenen Anbieter: antippen zum Ändern oder Löschen, unten einen weiteren hinzufügen.
+
+**Modell wählen**
+
+Unter dem Titel des Chats steht das Modell, das er benutzt. Antippen zeigt die Modelle aller Schnittstellen mit Suche.
+
+- Die Wahl gilt nur für diesen Chat. Neue Chats starten mit dem zuletzt gewählten Modell.
+- Du kannst mitten im Chat wechseln, auch zu einem anderen Anbieter. Der bisherige Verlauf geht dann an den neuen Anbieter.
+- Fehlt ein Modell in der Liste, gib seinen genauen Namen ins Suchfeld ein und tippe auf „… verwenden“.
+- Löschst du eine Schnittstelle, bleiben ihre Chats erhalten, brauchen aber ein neues Modell.
+
+**Mehrere Chats**
+
+- **Neuer Chat:** **+** oben rechts. Der bisherige Chat bleibt gespeichert.
+- **Chat wechseln:** **☰** oben links antippen (oder vom linken Rand wischen) und einen Chat wählen. Der zuletzt benutzte steht oben.
+- **Umbenennen oder löschen:** Menü **⋮** im geöffneten Chat, sobald der Agent fertig ist. Ohne eigenen Namen heißt ein Chat wie der Anfang deiner ersten Nachricht. Löschen entfernt nur den Chat, nicht deine Listen, Termine oder Notizen.
+- Jeder Chat hat seinen eigenen Verlauf und weiß nichts von den anderen. Auf deine Listen greifen alle gemeinsam zu.
+- Arbeitet der Agent in einem Chat noch, kannst du in einem anderen weiterschreiben. In der Liste dreht sich dort so lange ein Kreis.
 
 **Verlauf**
 
-Der Chatverlauf wird gespeichert und ist nach einem Neustart wieder da. An die KI geschickt werden jeweils nur die **letzten 20 Runden** (eine Runde = eine Nachricht von dir plus alles, was der Agent darauf tut). Ältere Nachrichten bleiben sichtbar, der Agent „vergisst“ sie aber.
+Alle Chats werden gespeichert und sind nach einem Neustart wieder da.
+
+**Kontextfenster**
+
+Wie viel vom Verlauf die KI sieht, stellst du für jeden Chat einzeln ein: **⋮ → Kontextfenster**, bis 1.000.000 Tokens (ein Token ist etwa ein kurzes Wort oder Wortteil). Standard ist der Höchstwert, oder die Grenze des Modells, wenn der Anbieter eine kleinere nennt.
+
+- Nennt der Anbieter die Grenze des Modells, bietet die App höchstens diese an. Sonst musst du sie selbst beachten.
+- Passt nicht mehr alles hinein, fallen die ältesten Nachrichten weg. Sie bleiben sichtbar, der Agent „vergisst“ sie aber.
+- Der ganze Verlauf geht bei jeder Nachricht erneut an die KI. Lange Chats mit großem Fenster kosten deshalb mehr und antworten langsamer.
 
 **Fehler**
 
@@ -77,8 +101,23 @@ Die Spracherkennung läuft **komplett auf dem Gerät**, ohne Internet und ohne C
 **Erster Gebrauch**
 
 1. Mikrofon antippen und die Mikrofon-Berechtigung erlauben.
-2. Die App lädt einmalig das Sprachmodell (**85 MB**, Whisper base). Über dem Eingabefeld steht „Lade Sprachmodell … %“. Am besten im WLAN. Danach ist kein Internet mehr nötig.
+2. Die App lädt einmalig das gewählte Sprachmodell (ohne Auswahl Whisper base, **85 MB**). Über dem Eingabefeld steht „Lade … %“. Am besten im WLAN und mit geöffneter App. Danach ist kein Internet mehr nötig.
 3. Das Modell wird nach dem Download per Prüfsumme kontrolliert. Ist es beschädigt, wird es verworfen. Einfach erneut tippen.
+
+**Sprachmodell wählen**
+
+Unter **⋮ → Spracheingabe** im Chat-Tab:
+
+| Modell | Download | Falsche Wörter auf Deutsch (laut Modellkarte) |
+|--------|----------|-----------------------------------------------|
+| Whisper base | 85 MB | rund 20 % |
+| Whisper small | 270 MB | rund 10 %, dafür langsamer |
+| Whisper medium | 504 MB | rund 6 %, dafür sehr langsam |
+| Parakeet v3 | 485 MB | rund 5 %, braucht viel Arbeitsspeicher |
+
+- Oben stehen Arbeitsspeicher, Kerne und freier Speicherplatz deines Handys. Reicht etwas nicht, steht beim Modell eine rote Warnung. Verwenden kannst du es nach einer Rückfrage trotzdem.
+- Das neue Modell lädt beim nächsten Diktat. Bricht der Download ab, beginnt er von vorn.
+- Geladene Modelle, die du nicht mehr brauchst, löschst du mit dem Mülleimer daneben.
 
 **Diktieren**
 
@@ -91,7 +130,7 @@ Die Spracherkennung läuft **komplett auf dem Gerät**, ohne Internet und ohne C
 
 - Kurze Antipper unter einer halben Sekunde werden ignoriert.
 - Diktieren funktioniert auch mit angehängtem Bild.
-- Eigennamen und Fachbegriffe erkennt das kleine Modell nicht immer richtig. Vor dem Senden kurz drüberlesen.
+- Eigennamen und Fachbegriffe erkennt ein kleines Modell nicht immer richtig. Vor dem Senden kurz drüberlesen oder ein größeres Modell wählen.
 - Während der Aufnahme im Chat-Tab bleiben. Wer den Tab wechselt, verliert den erkannten Text.
 - Mikrofon-Berechtigung später entziehen: *Einstellungen → Apps → Tellday → Berechtigungen*.
 
@@ -102,7 +141,7 @@ Der Agent kann Bilder lesen, z. B. Fotos von Einkaufszetteln, Rezepten, Training
 - Ein Bild pro Nachricht. Die Auswahl läuft über den Foto-Picker von Android, die App braucht keinen Zugriff auf die ganze Galerie.
 - Das Bild wird vor dem Senden auf höchstens 1024 Pixel (längste Seite) verkleinert. Sehr kleine Schrift kann dadurch unleserlich werden: Dann nur den relevanten Ausschnitt fotografieren.
 - Das eingestellte Modell muss Bilder verstehen (Vision), z. B. `gpt-4o-mini`. Kann es das nicht, kommt meist `Fehler: HTTP 400`.
-- Nur die Bilder deiner letzten 3 Nachrichten bleiben im Chat. Ältere werden durch „[Bild]“ ersetzt. „Neuer Chat“ löscht alle.
+- Nur die Bilder deiner letzten 3 Nachrichten bleiben im Chat. Ältere werden durch „[Bild]“ ersetzt. Löschst du den Chat, sind auch seine Bilder weg.
 
 Beispiele:
 
@@ -115,18 +154,28 @@ Beispiele:
 
 ## Einkauf
 
-- **Hinzufügen:** Artikel ins Feld „Artikel“ tippen und auf **+**.
+Du kannst mehrere Einkaufslisten anlegen, z. B. Supermarkt und Baumarkt.
+
+- **Neue Liste:** **+** ganz oben rechts, Namen eingeben. Ohne eigene Liste legt die App beim ersten Artikel „Einkaufsliste“ an.
+- **Liste wechseln:** Namen oben antippen. Die App merkt sich die gewählte Liste.
+- **Liste umbenennen oder löschen:** Menü **⋮** oben rechts. Beim Löschen gehen auch die Artikel der Liste verloren, die App fragt vorher nach.
+- Artikel aus älteren App-Versionen stehen in „Einkaufsliste“.
+- **Artikel hinzufügen:** Artikel ins Feld „Artikel“ tippen und auf **+**.
 - **Abhaken:** Checkbox links. Erledigte Artikel werden durchgestrichen.
-- **Löschen:** Mülleimer rechts, oder oben **„Erledigte löschen“** für alle abgehakten auf einmal.
+- **Löschen:** Mülleimer rechts, oder **„Erledigte löschen“** für alle abgehakten der gewählten Liste. Der Knopf erscheint, sobald etwas abgehakt ist.
 - **Menge:** Der Agent kann zu einem Artikel eine Menge (`qty`, z. B. „2 kg“) speichern. Sie erscheint unter dem Namen. In der Oberfläche lässt sich die Menge nicht direkt eingeben, das geht nur über den Chat.
 
 ---
 
 ## Fitness
 
-Der Plan ist nach Wochentagen gruppiert (Mo–So). Tage ohne Übungen werden ausgeblendet.
+Du kannst mehrere Trainingspläne anlegen. Jeder Plan hat eine Woche von Montag bis Sonntag. Tage ohne Übungen zeigen „Ruhetag“.
 
-- **Hinzufügen:** **+** oben rechts. Im Dialog:
+- **Neuer Plan:** **+** oben rechts, Namen eingeben.
+- **Plan wechseln:** Namen oben antippen. Die App merkt sich den gewählten Plan.
+- **Plan umbenennen oder löschen:** Menü **⋮** oben rechts. Beim Löschen gehen auch die Übungen des Plans verloren, die App fragt vorher nach.
+- Übungen aus älteren App-Versionen stehen in „Mein Plan“.
+- **Übung hinzufügen:** **+** beim gewünschten Wochentag. Im Dialog:
   - Übung aus dem Katalog wählen (Knopf mit ▾)
   - Wochentag antippen
   - Sätze, Wiederholungen und Gewicht in kg eintragen, alle optional. Gewicht geht mit Komma oder Punkt (`2,5`).
@@ -166,10 +215,11 @@ In der Liste zeigt 🔔 an, wie viele Minuten vorher erinnert wird.
 
 ## Notizen
 
-- **Neue Notiz:** **+** oben rechts. Der Text ist Pflicht, der Titel optional.
-- **Bearbeiten:** Notiz antippen.
-- **Löschen:** Mülleimer rechts.
-- Die neueste Notiz steht oben. Ohne Titel dient die erste Textzeile als Überschrift.
+- **Übersicht:** farbige Karten, zuletzt bearbeitete zuerst, gruppiert in *Heute*, *Letzte 7 Tage* und *Älter*. Notizen aus älteren App-Versionen stehen unter *Älter*, bis du sie bearbeitest.
+- **Neue Notiz:** **+** oben rechts. Titel oder Text genügt, eine ganz leere Notiz wird nicht gespeichert.
+- **Bearbeiten:** Karte antippen. Die Notiz öffnet sich groß.
+- **Speichern:** passiert von selbst, wenn du mit **Fertig**, dem Pfeil oder der Zurück-Taste herausgehst, den Tab wechselst oder die App verlässt.
+- **Löschen:** Notiz öffnen, Mülleimer oben rechts. Nur den Text zu leeren löscht die Notiz nicht.
 
 ---
 
@@ -218,9 +268,12 @@ Der Agent speichert Dateien über das Tool `create_file` im öffentlichen Ordner
 
 | Meldung / Verhalten | Ursache | Lösung |
 |---------------------|---------|--------|
-| `Fehler: HTTP 401` | API-Key fehlt oder ist falsch | Key in den Einstellungen prüfen |
+| `Fehler: HTTP 401` | API-Key fehlt oder ist falsch | Key unter **⋮ → KI-Schnittstellen** prüfen |
 | `Fehler: HTTP 404` | Base-URL falsch (z. B. `/chat/completions` angehängt oder `/v1` vergessen) | Base-URL laut [AGENT.md](AGENT.md#anbieter-einrichten) eintragen |
 | `Fehler: HTTP 400 …model…` | Modellname unbekannt | genauen Modellnamen des Anbieters verwenden |
+| `Fehler: HTTP 400 …context…` / `…maximum…tokens…` | Verlauf ist länger, als das Modell erlaubt | **⋮ → Kontextfenster** kleiner stellen oder neuen Chat beginnen |
+| „Liste nicht geladen: …“ | Key oder Base-URL falsch, oder der Anbieter bietet keine Liste an | beides unter **⋮ → KI-Schnittstellen** prüfen, sonst Modellnamen ins Suchfeld eingeben |
+| `Fehler: Kein Modell gewählt` | Schnittstelle des Chats wurde gelöscht | Modell unter dem Chat-Titel neu wählen |
 | `Fehler: HTTP 400 …tools…` | Modell/Server kann kein Tool-Calling | anderes Modell wählen |
 | `Fehler: HTTP 400` nur mit Bild | Modell versteht keine Bilder | Vision-fähiges Modell wählen |
 | `Fehler: …` direkt nach dem Senden eines Bildes | Bild konnte nicht gelesen werden (Format, Cloud-Datei nicht heruntergeladen) | anderes Bild oder Datei erst lokal speichern |
@@ -231,5 +284,6 @@ Der Agent speichert Dateien über das Tool `create_file` im öffentlichen Ordner
 | Keine Erinnerung | Benachrichtigungen verboten oder Akku-Optimierung | siehe [Benachrichtigungen](#benachrichtigungen) |
 | „Spracheingabe: Modell-Download: HTTP …“ / Netzwerkfehler | Kein Internet beim ersten Gebrauch, oder Hugging Face nicht erreichbar | später im WLAN erneut tippen |
 | „Spracheingabe: Modell beschädigt (Prüfsumme)“ | Download abgebrochen oder verändert | erneut tippen, der Download startet neu |
+| App schließt sich beim Erkennen | Zu wenig Arbeitsspeicher für das Sprachmodell | unter **⋮ → Spracheingabe** ein kleineres wählen |
 | „Spracheingabe: Mikrofon nicht verfügbar“ | Eine andere App nutzt das Mikrofon (z. B. ein Anruf) | andere App beenden, erneut versuchen |
 | Diktat sehr langsam | älteres Gerät, lange Aufnahme | kürzere Abschnitte diktieren |

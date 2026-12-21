@@ -15,11 +15,12 @@ import java.io.File
 fun initApp(ctx: Context) {
     val app = ctx.applicationContext
     // Alte Version legte das Sprachmodell in filesDir ab: 85 MB sprengen Androids Backup-Grenze (25 MB), dann wird nichts gesichert
-    val oldModel = File(app.filesDir, Voice.MODEL_FILE)
-    if (oldModel.exists()) oldModel.renameTo(File(app.noBackupFilesDir, Voice.MODEL_FILE))
+    val oldModel = File(app.filesDir, SpeechModel.BASE.file)
+    if (oldModel.exists()) oldModel.renameTo(File(app.noBackupFilesDir, SpeechModel.BASE.file))
     File(oldModel.path + ".part").delete()
     Store.load(app.getDatabasePath("planer.db"))
-    Agent.load(File(app.filesDir, "chat.json"))
+    Agent.loadProviders(app) // vor den Chats: ältere Chats übernehmen das zuletzt gewählte Modell
+    Agent.load(app.filesDir)
     Store.onChange = { Notify.sync(app) }
     Notify.sync(app) // "Beenden erzwingen" löscht alle Alarme; beim nächsten Start neu planen
 }

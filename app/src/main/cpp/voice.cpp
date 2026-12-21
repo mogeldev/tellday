@@ -7,6 +7,15 @@ static void throwIo(JNIEnv *env, const char *msg) {
     env->ThrowNew(env->FindClass("java/io/IOException"), msg);
 }
 
+// Einmal nach dem Laden: wählt die schnellste CPU-Variante aus dem Bibliotheks-Ordner der App.
+extern "C" JNIEXPORT void JNICALL
+Java_app_planer_Voice_nativeInit(JNIEnv *env, jobject, jstring libDir) {
+    const char *dir = env->GetStringUTFChars(libDir, nullptr);
+    transcribe_status st = transcribe_init_backends(dir);
+    env->ReleaseStringUTFChars(libDir, dir);
+    if (st != TRANSCRIBE_OK) throwIo(env, transcribe_status_string(st));
+}
+
 extern "C" JNIEXPORT jlong JNICALL
 Java_app_planer_Voice_nativeOpen(JNIEnv *env, jobject, jstring path) {
     const char *p = env->GetStringUTFChars(path, nullptr);
@@ -18,6 +27,11 @@ Java_app_planer_Voice_nativeOpen(JNIEnv *env, jobject, jstring path) {
         return 0;
     }
     return reinterpret_cast<jlong>(s);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_app_planer_Voice_nativeClose(JNIEnv *, jobject, jlong handle) {
+    transcribe_close(reinterpret_cast<transcribe_session *>(handle));
 }
 
 // Liefert UTF-8-Bytes statt jstring: NewStringUTF erwartet "modified UTF-8" und bricht bei 4-Byte-Zeichen.

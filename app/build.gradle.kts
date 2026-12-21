@@ -16,7 +16,8 @@ android {
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") } // Handys + Emulator
         externalNativeBuild {
             // Sprach-Engine immer optimiert bauen, im Debug-Build wäre sie um ein Vielfaches langsamer
-            cmake { arguments += "-DCMAKE_BUILD_TYPE=Release" }
+            // c++_shared: die Engine besteht auf arm64 aus mehreren Bibliotheken, die sich eine C++-Laufzeit teilen müssen
+            cmake { arguments += listOf("-DCMAKE_BUILD_TYPE=Release", "-DANDROID_STL=c++_shared") }
         }
     }
     ndkVersion = "30.0.16248370"
@@ -34,6 +35,7 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
+    packaging { jniLibs.useLegacyPackaging = true } // Bibliotheken entpacken: ggml sucht seine CPU-Varianten in einem Ordner
 }
 
 dependencies {
