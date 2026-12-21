@@ -13,7 +13,7 @@
     <!-- usesCleartextTraffic: erlaubt lokale LLM-Server per http:// (z. B. Ollama im LAN) -->
     <application
         android:label="Tellday"
-        android:icon="@android:drawable/ic_menu_my_calendar"
+        android:icon="@mipmap/ic_launcher"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:usesCleartextTraffic="true">
 

@@ -296,6 +296,7 @@ Gemessen im Emulator (x86_64, 4 Kerne eines Ryzen 7 5700X; auf Handys dauert es 
 - **Anlegen/Bearbeiten-Muster:** Der Dialog bekommt ein `JSONObject`. Ohne `id` legt er an, mit `id` bearbeitet er (Hilfsfunktion `upsert`). Geleerte optionale Felder werden als `JSONObject.NULL` übergeben und dadurch entfernt. Hat der Agent den Eintrag inzwischen gelöscht, legt `upsert` ihn neu an.
 - **Kein Textverlust:** `configChanges` im Manifest verhindert, dass Drehen oder der Wechsel in den Dunkelmodus die Activity neu erzeugt. Ein Tipp neben einen Dialog schließt ihn nicht. Ein `SaveableStateHolder` in `App()` behält halb Getipptes in Chat und Einkauf beim Tabwechsel. `singleTop` verhindert ein zweites Fenster beim Tipp auf eine Benachrichtigung.
 - Theme: `lightColorScheme`/`darkColorScheme` je nach Systemeinstellung.
+- App-Symbol: `res/drawable/ic_tellday.xml` (Sprechblase mit ausgeschnittener Sonne) dient in `res/mipmap-anydpi/ic_launcher.xml` als Vordergrund und als einfarbige Ebene für „Symbole mit Design“ ab Android 13. Die Sonne zeigt die Hintergrundfarbe.
 - Barrierefreiheit: alle Icon-Buttons haben eine `contentDescription`, klickbare Listeneinträge ein `onClickLabel` („Bearbeiten“), Kalendertage die Rolle `Button`.
 
 ---

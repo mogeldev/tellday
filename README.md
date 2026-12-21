@@ -93,6 +93,7 @@ Beim ersten Start fragt die App nach der Erlaubnis für Benachrichtigungen und �
     └── src/
         ├── main/
         │   ├── AndroidManifest.xml
+        │   ├── res/                 ← App-Symbol
         │   ├── cpp/
         │   │   ├── CMakeLists.txt    ← nativer Build
         │   │   ├── voice.cpp         ← JNI-Brücke zur Sprach-Engine
