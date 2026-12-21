@@ -40,7 +40,8 @@ Der Chat-Tab ist die Zentrale: Alles, was die anderen Tabs können, kann der Age
 
 **Bedienung**
 
-- Nachricht unten eingeben und auf den Pfeil tippen. Während der Agent arbeitet, läuft ein Fortschrittsbalken und Senden ist gesperrt.
+- Nachricht unten eingeben und auf den Pfeil tippen. Während der Agent arbeitet, läuft ein Fortschrittsbalken und Senden ist gesperrt. Du kannst die App dabei verlassen oder den Bildschirm ausschalten. Dauert es länger, zeigt Android so lange „Tellday arbeitet …“ an.
+- Ein angefangener Text bleibt stehen, wenn du den Tab wechselst.
 - **Diktieren:** Auf das Mikrofon neben ⊕ tippen, sprechen, erneut tippen. Der erkannte Text wird ans Eingabefeld angehängt und kann vor dem Senden korrigiert werden. Siehe [Spracheingabe](#spracheingabe).
 - **Bild mitschicken:** Auf **⊕** links neben dem Eingabefeld tippen und ein Bild wählen. Über dem Eingabefeld erscheint „Bild angehängt“, mit ✕ lässt es sich wieder entfernen. Text dazu ist optional. Das Bild erscheint danach in deiner Nachricht. Siehe [Bilder](#bilder).
 - Werkzeugaufrufe des Agenten erscheinen als kleine graue Zeilen (z. B. `⚙ add_item`, `⚙ web_search`). So ist nachvollziehbar, was er getan hat.
@@ -82,7 +83,7 @@ Wie viel vom Verlauf die KI sieht, stellst du für jeden Chat einzeln ein: **⋮
 
 Schlägt eine Anfrage fehl (kein Netz, falscher Key, Modell unbekannt), erscheint eine rote Fehlermeldung über dem Eingabefeld. Deine Nachricht bleibt im Verlauf. Änderungen, die der Agent bis zum Fehler schon gemacht hat (z. B. ein angelegter Termin), bleiben bestehen und stehen weiter im Verlauf. Schreib einfach „mach weiter“, der Agent weiß dann, was schon erledigt ist.
 
-Ein einzelner Auftrag ist auf **12 Arbeitsschritte** begrenzt (ein Schritt = eine Anfrage an die KI). Wird die Grenze erreicht, erscheint „Abgebrochen nach 12 Schritten“.
+Ein einzelner Auftrag ist auf **50 Arbeitsschritte** begrenzt (ein Schritt = eine Anfrage an die KI). Wird die Grenze erreicht, erscheint „Abgebrochen nach 50 Schritten“.
 
 **Beispiele**
 
@@ -101,7 +102,7 @@ Die Spracherkennung läuft **komplett auf dem Gerät**, ohne Internet und ohne C
 **Erster Gebrauch**
 
 1. Mikrofon antippen und die Mikrofon-Berechtigung erlauben.
-2. Die App lädt einmalig das gewählte Sprachmodell (ohne Auswahl Whisper base, **85 MB**). Über dem Eingabefeld steht „Lade … %“. Am besten im WLAN und mit geöffneter App. Danach ist kein Internet mehr nötig.
+2. Die App lädt einmalig das gewählte Sprachmodell (ohne Auswahl Whisper base, **85 MB**). Über dem Eingabefeld steht „Lade … %“. Am besten im WLAN. Du kannst die App dabei verlassen. Danach ist kein Internet mehr nötig, und du tippst zum Diktieren noch einmal auf das Mikrofon.
 3. Das Modell wird nach dem Download per Prüfsumme kontrolliert. Ist es beschädigt, wird es verworfen. Einfach erneut tippen.
 
 **Sprachmodell wählen**
@@ -131,7 +132,7 @@ Unter **⋮ → Spracheingabe** im Chat-Tab:
 - Kurze Antipper unter einer halben Sekunde werden ignoriert.
 - Diktieren funktioniert auch mit angehängtem Bild.
 - Eigennamen und Fachbegriffe erkennt ein kleines Modell nicht immer richtig. Vor dem Senden kurz drüberlesen oder ein größeres Modell wählen.
-- Während der Aufnahme im Chat-Tab bleiben. Wer den Tab wechselt, verliert den erkannten Text.
+- Während der Aufnahme in der App bleiben, sonst schaltet Android das Mikrofon stumm. Den Tab wechseln kannst du: Der Text steht danach im Eingabefeld.
 - Mikrofon-Berechtigung später entziehen: *Einstellungen → Apps → Tellday → Berechtigungen*.
 
 ### Bilder
@@ -209,7 +210,7 @@ Der Agent kann auch Übungen außerhalb des Katalogs eintragen (z. B. „Hip Thr
 - **Bearbeiten:** Termin antippen. Auch das Datum lässt sich ändern, der Termin wandert dann auf den neuen Tag.
 - **Löschen:** Mülleimer rechts. Eine bereits geplante Erinnerung kommt danach nicht mehr.
 
-In der Liste zeigt 🔔 an, wie viele Minuten vorher erinnert wird.
+In der Liste zeigt 🔔 an, wie viele Minuten vorher erinnert wird. Sind Benachrichtigungen für Tellday ausgeschaltet, steht darüber ein roter Hinweis. Antippen öffnet die passende Einstellung.
 
 ---
 
@@ -219,7 +220,7 @@ In der Liste zeigt 🔔 an, wie viele Minuten vorher erinnert wird.
 - **Neue Notiz:** **+** oben rechts. Titel oder Text genügt, eine ganz leere Notiz wird nicht gespeichert.
 - **Bearbeiten:** Karte antippen. Die Notiz öffnet sich groß.
 - **Speichern:** passiert von selbst, wenn du mit **Fertig**, dem Pfeil oder der Zurück-Taste herausgehst, den Tab wechselst oder die App verlässt.
-- **Löschen:** Notiz öffnen, Mülleimer oben rechts. Nur den Text zu leeren löscht die Notiz nicht.
+- **Löschen:** Notiz öffnen, Mülleimer oben rechts. Die App fragt vorher nach. Nur den Text zu leeren löscht die Notiz nicht.
 
 ---
 
@@ -229,7 +230,7 @@ Die App verschickt Benachrichtigungen lokal auf dem Gerät, ohne Server:
 
 | Anlass | Inhalt | Antippen öffnet |
 |--------|--------|-----------------|
-| Termin-Erinnerung | Titel und „Termin um HH:mm“ | die App |
+| Termin-Erinnerung | Titel und „Termin um HH:mm“, an anderen Tagen mit Wochentag und Datum | die App |
 | Agent ruft `notify` auf | Titel und Text vom Agenten | die App |
 | Datei gespeichert | „Datei gespeichert – Download/name“ | die Datei in einer passenden App |
 
@@ -258,7 +259,7 @@ Der Agent speichert Dateien über das Tool `create_file` im öffentlichen Ordner
 ## Daten, Backup, Zurücksetzen
 
 - Einträge, Chatverlauf und Einstellungen liegen ausschließlich im privaten Speicher der App. Details in [ARCHITEKTUR.md](ARCHITEKTUR.md#datenhaltung).
-- **Kein Sync** zwischen Geräten. Ist die Android-Datensicherung (Google One/Gerätesicherung) aktiv, werden die App-Daten dort üblicherweise mitgesichert (ohne das Sprachmodell, das lädt die App bei Bedarf neu).
+- **Kein Sync** zwischen Geräten. Ist die Android-Datensicherung (Google One/Gerätesicherung) aktiv, werden Listen, Termine, Notizen und Einstellungen dort üblicherweise mitgesichert. **Chats und Sprachmodelle nicht:** Android sichert höchstens 25 MB je App, mit vielen Fotos in Chats würde sonst gar nichts mehr gesichert. Auf ein neues Handy ziehen Chats deshalb nicht mit um.
 - **Alles zurücksetzen:** *Einstellungen → Apps → Tellday → Speicher → Daten löschen*. Das entfernt Einträge, Chat, Einstellungen und das Sprachmodell (wird bei Bedarf neu geladen). Dateien im Download-Ordner bleiben.
 - **Deinstallieren** löscht die App-Daten ebenfalls, die Dateien im Download-Ordner bleiben.
 

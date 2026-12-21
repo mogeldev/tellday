@@ -29,6 +29,8 @@ android {
             buildStagingDirectory = file("${System.getProperty("user.home")}/.planer-cxx")
         }
     }
+    // Derselbe Schlüssel wie der Debug-Build: Updates lassen sich über die vorhandene App installieren
+    buildTypes { release { signingConfig = signingConfigs.getByName("debug") } }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -44,6 +46,5 @@ dependencies {
     implementation("androidx.compose.material:material-icons-core")
     implementation("androidx.activity:activity-compose:1.9.3")
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.robolectric:robolectric:4.14.1") // echtes SQLite im JVM-Test
-    testImplementation("org.json:json:20240303") // echte org.json statt android.jar-Stubs
+    testImplementation("org.robolectric:robolectric:4.14.1") // echtes SQLite und org.json im JVM-Test
 }

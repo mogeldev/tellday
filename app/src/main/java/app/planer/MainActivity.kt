@@ -1,13 +1,16 @@
 package app.planer
 
 import android.Manifest
+import android.app.NotificationManager
 import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import androidx.compose.ui.res.painterResource
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.util.Base64
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -42,6 +45,7 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -114,6 +118,7 @@ private fun textOrNull(s: String): (@Composable () -> Unit)? = if (s.isBlank()) 
 @Composable
 fun App() {
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    val drafts = rememberSaveableStateHolder() // halb Getipptes überlebt den Tabwechsel
     val tabs = listOf<Pair<String, ImageVector>>(
         "Chat" to Icons.Default.Face, "Einkauf" to Icons.Default.ShoppingCart, "Fitness" to Icons.Default.Favorite,
         "Kalender" to Icons.Default.DateRange, "Notizen" to Icons.Default.Edit,
@@ -127,8 +132,8 @@ fun App() {
     }) { p ->
         Box(Modifier.padding(p).consumeWindowInsets(p).imePadding()) {
             when (tab) {
-                0 -> ChatTab()
-                1 -> ShoppingTab()
+                0 -> drafts.SaveableStateProvider(0) { ChatTab() }
+                1 -> drafts.SaveableStateProvider(1) { ShoppingTab() }
                 2 -> FitnessTab()
                 3 -> CalendarTab()
                 else -> NotesTab()
@@ -148,6 +153,15 @@ private fun Header(title: String, actions: @Composable RowScope.() -> Unit = {})
 @Composable
 private fun DeleteButton(kind: String, id: Int) =
     IconButton({ Store.remove(kind, id) }) { Icon(Icons.Default.Delete, "Löschen") }
+
+@Composable
+private fun ConfirmDelete(title: String, text: String, onDismiss: () -> Unit, onDelete: () -> Unit) = AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text(title) },
+    text = { Text(text) },
+    confirmButton = { TextButton({ onDismiss(); onDelete() }) { Text("Löschen") } },
+    dismissButton = { TextButton(onDismiss) { Text("Abbrechen") } },
+)
 
 // ---------- Chat ----------
 
@@ -187,7 +201,10 @@ private fun ChatView(chat: Chat, onList: () -> Unit) {
     var input by rememberSaveable { mutableStateOf("") }
     var image by rememberSaveable { mutableStateOf<Uri?>(null) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { if (it != null) image = it }
-    val dictate = { Voice.toggle(ctx) { input = (input.trimEnd() + " " + it).trim() } }
+    val dictate = { Voice.toggle(ctx) }
+    LaunchedEffect(Voice.text) {
+        if (Voice.text.isNotEmpty()) { input = (input.trimEnd() + " " + Voice.text).trim(); Voice.text = "" }
+    }
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) dictate() else Toast.makeText(ctx, "Ohne Mikrofon-Berechtigung keine Spracheingabe", Toast.LENGTH_SHORT).show()
     }
@@ -262,13 +279,9 @@ private fun ChatView(chat: Chat, onList: () -> Unit) {
     if (sizing) ContextDialog(chat) { sizing = false }
     if (speech) SpeechDialog { speech = false }
     if (renaming) NameDialog("Chat umbenennen", chat.title, { renaming = false }) { chat.title = it; chat.save(chat.updated) }
-    if (deleting) AlertDialog(
-        onDismissRequest = { deleting = false },
-        title = { Text("Chat löschen?") },
-        text = { Text("„${chat.title.ifBlank { "Ohne Titel" }}“ wird gelöscht. Deine Listen, Termine und Notizen bleiben erhalten.") },
-        confirmButton = { TextButton({ deleting = false; if (!chat.busy) Agent.delete(chat) }) { Text("Löschen") } },
-        dismissButton = { TextButton({ deleting = false }) { Text("Abbrechen") } },
-    )
+    if (deleting) ConfirmDelete("Chat löschen?", "„${chat.title.ifBlank { "Ohne Titel" }}“ wird gelöscht. Deine Listen, Termine und Notizen bleiben erhalten.", { deleting = false }) {
+        if (!chat.busy) Agent.delete(chat)
+    }
 }
 
 @Composable
@@ -497,13 +510,10 @@ private fun ProviderDialog(p: Provider, onDismiss: () -> Unit) {
         dismissButton = { TextButton(onDismiss) { Text("Abbrechen") } },
         properties = KEEP_OPEN,
     )
-    if (deleting) AlertDialog(
-        onDismissRequest = { deleting = false },
-        title = { Text("Schnittstelle löschen?") },
-        text = { Text("„${p.name}“ wird samt API-Key gelöscht. Chats bleiben erhalten, brauchen dann aber ein anderes Modell.") },
-        confirmButton = { TextButton({ Agent.saveProviders(ctx, Agent.providers.filter { it.id != p.id }); onDismiss() }) { Text("Löschen") } },
-        dismissButton = { TextButton({ deleting = false }) { Text("Abbrechen") } },
-    )
+    if (deleting) ConfirmDelete("Schnittstelle löschen?", "„${p.name}“ wird samt API-Key gelöscht. Chats bleiben erhalten, brauchen dann aber ein anderes Modell.", { deleting = false }) {
+        Agent.saveProviders(ctx, Agent.providers.filter { it.id != p.id })
+        onDismiss()
+    }
 }
 
 // ---------- Mehrere Listen / Pläne ----------
@@ -555,13 +565,9 @@ private fun GroupTab(
             select(upsert(groups, item, JSONObject().put("name", it)).getInt("id"))
         }
     }
-    if (deleting && group != null) AlertDialog(
-        onDismissRequest = { deleting = false },
-        title = { Text("$noun löschen?") },
-        text = { Text("„${group.getString("name")}“ wird mit ${count(entries.size)} gelöscht.") },
-        confirmButton = { TextButton({ Store.remove(groups, group.getInt("id")); deleting = false }) { Text("Löschen") } },
-        dismissButton = { TextButton({ deleting = false }) { Text("Abbrechen") } },
-    )
+    if (deleting && group != null) ConfirmDelete("$noun löschen?", "„${group.getString("name")}“ wird mit ${count(entries.size)} gelöscht.", { deleting = false }) {
+        Store.remove(groups, group.getInt("id"))
+    }
 }
 
 @Composable
@@ -721,6 +727,9 @@ private fun CalendarTab() {
     val events = watch("calendar").sortedBy { it.getString("start") }
     val busyDays = events.map { it.getString("start").take(10) }.toSet()
     val offset = month.atDay(1).dayOfWeek.value - 1 // Montag = 0
+    val ctx = LocalContext.current
+    var muted by remember { mutableStateOf(false) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { muted = !ctx.getSystemService(NotificationManager::class.java).areNotificationsEnabled() }
 
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -752,6 +761,9 @@ private fun CalendarTab() {
         HorizontalDivider(Modifier.padding(top = 4.dp))
         Header(day.format(DateTimeFormatter.ofPattern("EEEE, d. MMMM", Locale.GERMAN))) {
             IconButton({ editing = JSONObject().put("start", "${day}T09:00").put("remind_min", 15) }) { Icon(Icons.Default.Add, "Termin hinzufügen") }
+        }
+        if (muted) TextButton({ ctx.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)) }) {
+            Text("Benachrichtigungen sind aus, Erinnerungen kommen nicht an. Hier erlauben.", color = MaterialTheme.colorScheme.error)
         }
         LazyColumn {
             items(events.filter { it.getString("start").startsWith(day.toString()) }, key = { it.getInt("id") }) { e ->
@@ -906,6 +918,7 @@ private fun noteCardColors(n: JSONObject) = CardDefaults.cardColors(noteColor(n)
 private fun NoteEditor(note: JSONObject, onClose: () -> Unit) {
     var saved by remember { mutableStateOf(note) }
     var deleted by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
     var title by remember { mutableStateOf(note.optString("title")) }
     var text by remember { mutableStateOf(note.optString("text")) }
     fun save() {
@@ -919,6 +932,12 @@ private fun NoteEditor(note: JSONObject, onClose: () -> Unit) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (!note.has("id")) focus.requestFocus() }
 
+    if (deleting) ConfirmDelete("Notiz löschen?", "„${title.ifBlank { text }.trim().lineSequence().first().take(60)}“ wird endgültig gelöscht.", { deleting = false }) {
+        deleted = true
+        Store.remove("notes", saved.getInt("id"))
+        onClose()
+    }
+
     val clear = Color.Transparent
     val plain = TextFieldDefaults.colors(
         focusedContainerColor = clear, unfocusedContainerColor = clear, focusedIndicatorColor = clear, unfocusedIndicatorColor = clear,
@@ -927,7 +946,7 @@ private fun NoteEditor(note: JSONObject, onClose: () -> Unit) {
         Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Speichern und zurück") }
             Spacer(Modifier.weight(1f))
-            if (saved.has("id")) IconButton({ deleted = true; Store.remove("notes", saved.getInt("id")); onClose() }) { Icon(Icons.Default.Delete, "Löschen") }
+            if (saved.has("id")) IconButton({ deleting = true }) { Icon(Icons.Default.Delete, "Löschen") }
             TextButton(onClose) { Text("Fertig") }
         }
         Card(

@@ -44,10 +44,12 @@ Mit Android Studio: Projektordner öffnen, warten bis Gradle synchronisiert hat,
 Auf der Kommandozeile (Windows PowerShell, im Projektordner):
 
 ```powershell
-.\gradlew.bat assembleDebug
+.\gradlew.bat assembleRelease
 ```
 
-Die fertige APK liegt danach unter `app\build\outputs\apk\debug\app-debug.apk`.
+Die fertige APK liegt danach unter `app\build\outputs\apk\release\app-release.apk`. `assembleDebug` baut stattdessen eine Version zur Fehlersuche (größer und langsamer).
+
+> **Schlüssel sichern:** Beide Versionen sind mit `~/.android/debug.keystore` signiert. Android nimmt Updates nur mit demselben Schlüssel an. Geht die Datei verloren, muss die App deinstalliert werden, und ihre Daten sind weg. Deshalb eine Kopie außerhalb des PCs aufbewahren.
 
 Der erste Build dauert deutlich länger: Die Sprach-Engine (C/C++) wird für zwei Architekturen kompiliert, immer optimiert (`Release`), auch im Debug-Build.
 
@@ -70,7 +72,7 @@ Die Unit-Tests laufen auf der JVM (SQLite über Robolectric) und prüfen Datenha
 Per USB-Debugging oder im Emulator:
 
 ```powershell
-adb install -r app\build\outputs\apk\debug\app-debug.apk
+adb install -r app\build\outputs\apk\release\app-release.apk
 ```
 
 Alternativ die APK aufs Gerät kopieren und dort öffnen („Installation aus unbekannten Quellen“ für den Dateimanager erlauben).
@@ -101,7 +103,7 @@ Beim ersten Start fragt die App nach der Erlaubnis für Benachrichtigungen und �
         │       ├── Store.kt          ← Datenhaltung (SQLite)
         │       ├── Agent.kt          ← KI-Agent, Tools, Websuche, Dateien
         │       ├── Voice.kt          ← Spracheingabe: Aufnahme, Modell-Download, Erkennung
-        │       ├── Notify.kt         ← Benachrichtigungen, Erinnerungen, App-Start
+        │       ├── Notify.kt         ← Benachrichtigungen, Erinnerungen, Vordergrunddienst, App-Start
         │       └── Markdown.kt       ← Markdown → formatierter Text
         └── test/java/app/planer/     ← Unit-Tests
 ```

@@ -1,6 +1,7 @@
 package app.planer
 
 import android.app.AlarmManager
+import android.app.Notification
 import android.app.NotificationManager
 import android.content.Intent
 import android.os.Looper
@@ -10,6 +11,7 @@ import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -17,6 +19,7 @@ import org.robolectric.annotation.Config
 import java.io.File
 import java.net.ServerSocket
 import java.net.URL
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.concurrent.thread
@@ -61,6 +64,41 @@ class AgentToolsTest {
         assertEquals(0, shown.size())
         AlarmReceiver().onReceive(app, Intent(Intent.ACTION_BOOT_COMPLETED))
         assertEquals(1, shown.size())
+    }
+
+    @Test
+    fun reminderNamesTheDayUnlessItIsToday() {
+        val nm = app.getSystemService(NotificationManager::class.java)
+        fun text(day: LocalDate): String {
+            Notify.remind(app, JSONObject().put("id", 7).put("title", "Arzt").put("start", "${day}T09:05"))
+            return shadowOf(nm).getNotification(7).extras.getString(Notification.EXTRA_TEXT)!!
+        }
+        assertEquals("Termin um 09:05", text(LocalDate.now()))
+        assertEquals("Termin am Dienstag, 24. Dezember um 09:05", text(LocalDate.of(2030, 12, 24)))
+    }
+
+    @Test
+    fun workServiceRunsExactlyAsLongAsThereIsWork() {
+        fun start() = Robolectric.buildService(WorkService::class.java).create().startCommand(0, 1).get()
+        assertTrue(shadowOf(start()).isStoppedBySelf) // Arbeit war schon vorbei, bevor der Dienst lief
+        WorkService.begin(app)
+        assertEquals(WorkService::class.java.name, shadowOf(app).nextStartedService.component!!.className)
+        val service = start()
+        WorkService.begin(app) // zweiter Chat
+        assertNull(shadowOf(app).nextStartedService)
+        WorkService.end()
+        assertFalse(shadowOf(service).isStoppedBySelf)
+        WorkService.end()
+        assertTrue(shadowOf(service).isStoppedBySelf)
+    }
+
+    @Test
+    fun chatsFromOldVersionsLeaveTheBackup() {
+        val old = File(app.filesDir, "chats/5.json").apply { parentFile!!.mkdirs(); writeText("{\"title\":\"Alt\",\"updated\":5}\n[]") }
+        initApp(app)
+        assertFalse(old.exists())
+        assertTrue(File(app.noBackupFilesDir, "chats/5.json").exists())
+        assertEquals("Alt", Agent.chats.single().title)
     }
 
     /** Mini-LLM-Server: beantwortet Anfragen der Reihe nach mit (Status, Body) und merkt sich die Anfragen. */
@@ -200,6 +238,29 @@ class AgentToolsTest {
     }
 
     @Test
+    fun oddRepliesNeitherCrashNorDisappear() {
+        val chat = newChat()
+        val requests = CopyOnWriteArrayList<String>()
+        fun reply(message: String) = 200 to """{"choices":[{"message":$message}]}"""
+        use(chat, llm(
+            requests, reply("""{"content":"ohne Rolle"}"""),
+            reply("""{"role":"assistant","content":[{"type":"thinking","thinking":[]},{"type":"text","text":"in "},{"type":"text","text":"Teilen"}]}"""),
+            reply("""{"role":"assistant","content":null}"""),
+        ))
+        for (expected in listOf("ohne Rolle", "in Teilen")) {
+            await(chat.send(app, "Hallo"))
+            assertNull(chat.error)
+            assertEquals("assistant", chat.history.last().getString("role")) // ohne Rolle stürzte die Anzeige ab
+            assertEquals(expected, chat.history.last().getString("content"))
+        }
+        await(chat.send(app, "Hallo"))
+        assertTrue(chat.error!!.contains("keinen Text"))
+        assertEquals("user", chat.history.last().getString("role"))
+        val day = LocalDate.now().dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.GERMAN)
+        assertTrue(requests[0].contains("Jetzt ist $day, ${LocalDate.now()}T"))
+    }
+
+    @Test
     fun modelsComeFromTheProviderWithTheirContext() {
         val requests = CopyOnWriteArrayList<String>()
         val url = llm(requests, 200 to """{"data":[{"id":"gross","context_length":2000000},{"id":"Alt"},{"id":"klein","max_model_len":8192}]}""", 200 to """[{"id":"x"}]""")
@@ -299,6 +360,13 @@ class AgentToolsTest {
         val bad = """{"kind":"calendar","item":{"title":"x","start":"2026-12-24T09:00","remind_min":"1 Stunde"}}"""
         assertTrue(Agent.runTool(app, "add_item", bad, newChat()).startsWith("Fehler"))
         assertEquals(0, Store.list("calendar").size)
+    }
+
+    @Test
+    fun pageEncodingComesFromTheServer() {
+        assertEquals(Charsets.ISO_8859_1, charsetOf("text/html; charset=ISO-8859-1"))
+        assertEquals(Charsets.ISO_8859_1, charsetOf("text/html;Charset=\"iso-8859-1\""))
+        for (t in listOf(null, "text/html", "text/html; charset=quatsch")) assertEquals(Charsets.UTF_8, charsetOf(t))
     }
 
     @Test

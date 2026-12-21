@@ -64,6 +64,8 @@ object Voice {
     /** Statuszeile für die UI; null = bereit. */
     var status by mutableStateOf<String?>(null)
     var recording by mutableStateOf(false)
+    /** Erkannter Text, bis der Chat ihn ins Eingabefeld übernimmt (auch nach einem Tabwechsel). */
+    var text by mutableStateOf("")
     private var session = 0L
     private var loaded = false
     private var opened: SpeechModel? = null // Modell der offenen [session]
@@ -79,30 +81,34 @@ object Voice {
 
     fun select(ctx: Context, m: SpeechModel) = Agent.prefs(ctx).edit().putString("speech_model", m.name).apply()
 
-    /** Erster Tipp: aufnehmen. Zweiter Tipp: stoppen und erkannten Text an [onText] geben. */
-    fun toggle(ctx: Context, onText: (String) -> Unit) {
+    /** Erster Tipp: aufnehmen. Zweiter Tipp: stoppen, der erkannte Text landet in [text]. */
+    fun toggle(ctx: Context) {
         if (recording) { recording = false; return }
         if (status != null) return // lädt oder erkennt gerade
         val app = ctx.applicationContext
         status = "Bitte warten…" // sofort setzen: sperrt zweiten Tipp während Verbindungsaufbau
+        WorkService.begin(app)
         scope.launch {
             try {
                 val model = model(app)
-                withContext(Dispatchers.IO) { ensureModel(app, model) }
+                if (withContext(Dispatchers.IO) { ensureModel(app, model) }) {
+                    // Der Download dauert Minuten: nicht ungefragt aufnehmen
+                    Toast.makeText(app, "Sprachmodell geladen. Tippe zum Diktieren auf das Mikrofon.", Toast.LENGTH_LONG).show()
+                    return@launch
+                }
                 recording = true
                 status = "Aufnahme läuft – zum Beenden erneut tippen"
                 val pcm = withContext(Dispatchers.IO) { record() }
                 if (pcm.size < RATE / 2) return@launch // unter 0,5 s: versehentlich getippt
                 status = "Erkenne Sprache…"
-                val text = withContext(Dispatchers.Default) {
-                    recognize(app, model, pcm)
-                }
-                if (text.isNotEmpty()) onText(text)
+                val heard = withContext(Dispatchers.Default) { recognize(app, model, pcm) }
+                text = "$text $heard".trim()
             } catch (e: Exception) {
                 Toast.makeText(app, "Spracheingabe: ${e.message}", Toast.LENGTH_LONG).show()
             } finally {
                 recording = false
                 status = null
+                WorkService.end()
             }
         }
     }
@@ -123,9 +129,11 @@ object Voice {
         return String(nativeRun(session, pcm, "de,en"), Charsets.UTF_8).trim()
     }
 
-    private fun ensureModel(ctx: Context, model: SpeechModel) {
+    /** true, wenn das Modell erst geladen werden musste. */
+    private fun ensureModel(ctx: Context, model: SpeechModel): Boolean {
+        ctx.noBackupFilesDir.listFiles { f -> f.name.endsWith(".part") }?.forEach { it.delete() } // Reste abgebrochener Downloads
         val f = model.path(ctx)
-        if (f.exists()) return
+        if (f.exists()) return false
         val tmp = File(f.path + ".part")
         val c = URL(model.url).openConnection() as HttpURLConnection
         c.connectTimeout = 20_000
@@ -153,6 +161,7 @@ object Voice {
             throw IOException("Modell beschädigt (Prüfsumme), bitte erneut versuchen")
         }
         if (!tmp.renameTo(f)) throw IOException("Modell konnte nicht gespeichert werden")
+        return true
     }
 
     @SuppressLint("MissingPermission") // Berechtigung fragt die UI vor toggle() ab

@@ -67,7 +67,7 @@ Technische Dokumentation für Entwickler: Aufbau des Codes, Datenfluss, Datenhal
                                                                            ──► Notify.show
 ```
 
-**App-Start:** `MainActivity.onCreate` und `AlarmReceiver.onReceive` rufen `initApp(ctx)` auf. Das öffnet die Datenbank, lädt den Chatverlauf und verbindet `Store.onChange` mit `Notify.sync`. Beide Ladefunktionen tun beim zweiten Aufruf nichts, darum ist `initApp` beliebig oft aufrufbar.
+**App-Start:** `MainActivity.onCreate` und `AlarmReceiver.onReceive` rufen `initApp(ctx)` auf. Das verschiebt Chats und Sprachmodell älterer Versionen aus dem Backup-Ordner, öffnet die Datenbank, lädt den Chatverlauf und verbindet `Store.onChange` mit `Notify.sync`. Beide Ladefunktionen tun beim zweiten Aufruf nichts, darum ist `initApp` beliebig oft aufrufbar.
 
 **Reaktivität:** `Store.version` ist ein `mutableIntStateOf`. Jede Änderung erhöht ihn. Die Composable-Hilfsfunktion `watch(kind)` liest ihn, abonniert damit Änderungen und gibt danach `Store.list(kind)` zurück. Ändert der Agent im Hintergrund etwas, aktualisiert sich der sichtbare Tab automatisch.
 
@@ -118,7 +118,7 @@ Jede erfolgreiche Änderung erhöht `version`. Änderungen am Kalender rufen zus
 
 ### Chatverlauf
 
-`/data/data/app.planer/files/chats/<Zeitstempel>.json`, eine Datei je Chat: erste Zeile Kopfdaten `{title, updated, context, model}` (`model`: `{provider, id, context}`), zweite Zeile das JSON-Array der Nachrichten im OpenAI-Format (ohne System-Prompt). Für die Chat-Liste liest die App nur die erste Zeile, den Verlauf erst beim Öffnen. Ein leerer Chat hat noch keine Datei. Ein `chat.json` aus Versionen mit nur einem Chat übernimmt `Agent.load`. Geschrieben nach der Nutzer-Nachricht, nach jedem fertigen Durchlauf, am Ende und beim Umbenennen, über `android.util.AtomicFile`: Wird die App mitten im Schreiben beendet, bleibt die alte Datei gültig. Bilder stecken als Data-URL (Base64) in den Nachrichten, aber nur in den letzten 3 Nutzer-Nachrichten. Ältere ersetzt `send` durch den Text `[Bild]`, damit die Datei klein bleibt.
+`/data/data/app.planer/no_backup/chats/<Zeitstempel>.json`, eine Datei je Chat (nicht im Backup, weil Fotos die Grenze von 25 MB sprengen, siehe [Modelle](#modelle)): erste Zeile Kopfdaten `{title, updated, context, model}` (`model`: `{provider, id, context}`), zweite Zeile das JSON-Array der Nachrichten im OpenAI-Format (ohne System-Prompt). Für die Chat-Liste liest die App nur die erste Zeile, den Verlauf erst beim Öffnen. Ein leerer Chat hat noch keine Datei. Ein `chat.json` aus Versionen mit nur einem Chat übernimmt `Agent.load`. Geschrieben nach der Nutzer-Nachricht, nach jedem fertigen Durchlauf, am Ende und beim Umbenennen, über `android.util.AtomicFile`: Wird die App mitten im Schreiben beendet, bleibt die alte Datei gültig. Bilder stecken als Data-URL (Base64) in den Nachrichten, aber nur in den letzten 3 Nutzer-Nachrichten. Ältere ersetzt `send` durch den Text `[Bild]`, damit die Datei klein bleibt.
 
 ### Einstellungen
 
@@ -134,17 +134,17 @@ Ablauf von `Chat.send(ctx, text, image)`, alles im App-weiten `CoroutineScope(Su
 
 1. Mit Bild: Bild auf einem IO-Thread laden, verkleinern und kodieren ([Bilder](#bilder)).
 2. Nutzer-Nachricht an `history` hängen, Bilder außerhalb der letzten 3 Nutzer-Nachrichten durch `[Bild]` ersetzen, speichern.
-3. Bis zu `MAX_STEPS` (12) Mal:
+3. Bis zu `MAX_STEPS` (50) Mal:
    - Nachrichten zusammenstellen: System-Prompt + die neuesten Runden aus `history`, die ins Kontextfenster passen (`Chat.fitting`; das kleinere aus `Chat.context` und `Chat.modelLimit`, abzüglich System-Prompt, Tools und Platz für die Antwort). Der Schnitt liegt immer vor einer Nutzer-Nachricht, damit keine `tool`-Nachricht ohne ihren `tool_calls`-Aufruf verschickt wird.
    - `Agent.request()` auf IO: `POST {url}/chat/completions` an die Schnittstelle des Chats mit `model`, `messages`, `tools`.
-   - Antwort (`choices[0].message`) unverändert an `history` hängen.
+   - Antwort (`choices[0].message`) an `history` hängen. `request` ergänzt vorher eine fehlende `role`, fasst Textteile zusammen und meldet eine leere Antwort als Fehler.
    - Ohne `tool_calls` fertig. Sonst jedes Tool per `runTool()` auf IO ausführen und das Ergebnis als `{"role":"tool","tool_call_id":…}` anhängen und speichern.
 4. **Fehler:** `error` setzen und nur den angefangenen Durchlauf verwerfen. `tool_calls` ohne Antworten würden sonst jede weitere Anfrage mit HTTP 400 scheitern lassen. Fertige Durchläufe bleiben im Verlauf, damit das Modell beim nächsten Versuch weiß, was es schon geändert hat.
-5. `finally`: `busy = false`, Verlauf speichern.
+5. `finally`: `busy = false`, Verlauf speichern, `WorkService.end()`.
 
 `runTool()` fängt **jede** Exception und gibt sie als `"Fehler: …"` an das Modell zurück. Das Modell kann sich so selbst korrigieren, und die App stürzt nicht ab.
 
-Weil der Scope an keine Activity gebunden ist, läuft der Agent auch weiter, wenn der Tab gewechselt oder die Activity neu erzeugt wird. Beendet Android den Prozess, geht nur der angefangene Durchlauf verloren.
+Weil der Scope an keine Activity gebunden ist, läuft der Agent auch weiter, wenn der Tab gewechselt oder die Activity neu erzeugt wird. Verlässt der Nutzer die App, hält [`WorkService`](#vordergrunddienst) sie am Laufen. Beendet Android den Prozess trotzdem, geht nur der angefangene Durchlauf verloren.
 
 Die vollständige Tool-Referenz steht in [AGENT.md](AGENT.md#tools).
 
@@ -211,7 +211,7 @@ Voice.toggle() ──► ensureModel()  ── HTTPS ──► huggingface.co (e
 | Whisper medium | `whisper-medium-Q4_K_M.gguf`, Apache-2.0 |
 | Parakeet TDT 0.6b v3 | `parakeet-tdt-0.6b-v3-Q4_K_M.gguf`, CC BY 4.0 (NVIDIA) |
 | Quelle | `https://huggingface.co/handy-computer/<Modell>-gguf` |
-| Ablage | `noBackupFilesDir` (Zwischenstand `.part`). Nicht in `filesDir`: Androids Cloud-Backup sichert höchstens 25 MB je App, mit dem Modell würde gar nichts mehr gesichert. `initApp` verschiebt ein Modell aus älteren Versionen. |
+| Ablage | `noBackupFilesDir` (Zwischenstand `.part`). Nicht in `filesDir`: Androids Cloud-Backup sichert höchstens 25 MB je App, mit dem Modell würde gar nichts mehr gesichert. `initApp` verschiebt ein Modell aus älteren Versionen. `ensureModel` löscht zuerst `.part`-Reste abgebrochener Downloads. |
 
 **Handy-Prüfung:** `Phone.read` liest Arbeitsspeicher (`ActivityManager.MemoryInfo.totalMem`), freien Speicherplatz, Kerne und die Prozessor-Merkmale aus `/proc/cpuinfo` (ohne `asimddp` gilt er als alt). `SpeechModel.problem` macht daraus die Warnung im Dialog.
 
@@ -242,6 +242,8 @@ Gemessen im Emulator (x86_64, 4 Kerne eines Ryzen 7 5700X; auf Handys dauert es 
 
 - `Voice` hat einen eigenen App-weiten Scope (Main). Download und Aufnahme laufen auf `Dispatchers.IO`, die Erkennung auf `Dispatchers.Default`.
 - `Voice.status` (Text für die UI, `null` = bereit) und `Voice.recording` sind Compose-State. Solange `status` gesetzt ist, ignoriert `toggle()` weitere Starts. So läuft nie mehr als eine Erkennung auf der Session.
+- Musste das Modell erst geladen werden, beginnt danach keine Aufnahme; ein Toast bittet um einen neuen Tipp.
+- Der erkannte Text steht in `Voice.text`, bis der Chat ihn ins Eingabefeld übernimmt. So überlebt er einen Tabwechsel.
 - Fehler (Netz, Prüfsumme, Mikrofon, Engine) erscheinen als Toast. Der Zustand wird im `finally` zurückgesetzt.
 - Texte kommen als UTF-8-Bytes aus JNI (nicht als `jstring`), weil `NewStringUTF` bei 4-Byte-Zeichen abstürzen kann.
 
@@ -265,6 +267,10 @@ Gemessen im Emulator (x86_64, 4 Kerne eines Ryzen 7 5700X; auf Handys dauert es 
 - `TIMEZONE_CHANGED`: nur `initApp`. Termine gelten in Ortszeit, die Alarme müssen also neu berechnet werden.
 - Alarm: Termin laden. Kein Alarm wird gezeigt, wenn der Termin gelöscht ist, keine `remind_min` mehr hat oder sein Start mehr als eine Stunde zurückliegt. So werden veraltete Alarme (gelöscht, Erinnerung entfernt, in die Vergangenheit verschoben) ignoriert, ohne sie abzubrechen.
 
+### Vordergrunddienst
+
+`WorkService` (in `Notify.kt`, Typ `dataSync`) läuft, solange ein Chat arbeitet oder ein Diktat samt Modell-Download läuft. Ohne ihn friert Android die App kurz nach dem Verlassen ein und trennt ihre Verbindungen. `begin`/`end` zählen die laufenden Arbeiten. Der Dienst stoppt sich selbst, und zwar erst nach `startForeground`, weil Android die App sonst beendet. Die Benachrichtigung „Tellday arbeitet …“ hat den eigenen, stillen Kanal `arbeit`; Android zeigt sie erst nach einigen Sekunden. Ab Android 15 sind im Hintergrund höchstens 6 Stunden am Tag erlaubt.
+
 ---
 
 ## Dateiausgabe
@@ -284,11 +290,11 @@ Gemessen im Emulator (x86_64, 4 Kerne eines Ryzen 7 5700X; auf Handys dauert es 
 ## Oberfläche
 
 - `App()`: `Scaffold` mit `NavigationBar` (5 Tabs). Der Inhalt bekommt `padding` + `consumeWindowInsets` + `imePadding`, damit Edge-to-Edge (targetSdk 35) und Tastatur korrekt funktionieren.
-- Jeder Tab ist eine Composable-Funktion. Dialoge (`FitnessDialog`, `EventDialog`, `SettingsDialog`) nutzen `AlertDialog`.
+- Jeder Tab ist eine Composable-Funktion. Dialoge (`FitnessDialog`, `EventDialog`, `ModelDialog` usw.) nutzen `AlertDialog`, Rückfragen vor dem Löschen `ConfirmDelete`.
 - **Mehrere Listen/Pläne:** `GroupTab` ist der gemeinsame Rahmen für Einkauf und Fitness (auswählen, anlegen, umbenennen, löschen).
 - **Notizen:** `NoteGrid` zeigt Karten im Staggered Grid, gruppiert nach `edited` (Heute, Letzte 7 Tage, Älter). `NoteEditor` füllt den ganzen Tab und speichert ohne Knopf: beim Verlassen (`onDispose`, also auch beim Tabwechsel) und bei `ON_STOP`. Den Hintergrund zeichnet `notesBackdrop()` aus den Theme-Farben, ohne Bilddatei.
 - **Anlegen/Bearbeiten-Muster:** Der Dialog bekommt ein `JSONObject`. Ohne `id` legt er an, mit `id` bearbeitet er (Hilfsfunktion `upsert`). Geleerte optionale Felder werden als `JSONObject.NULL` übergeben und dadurch entfernt. Hat der Agent den Eintrag inzwischen gelöscht, legt `upsert` ihn neu an.
-- **Kein Textverlust:** `configChanges` im Manifest verhindert, dass Drehen oder der Wechsel in den Dunkelmodus die Activity neu erzeugt. Ein Tipp neben einen Dialog schließt ihn nicht.
+- **Kein Textverlust:** `configChanges` im Manifest verhindert, dass Drehen oder der Wechsel in den Dunkelmodus die Activity neu erzeugt. Ein Tipp neben einen Dialog schließt ihn nicht. Ein `SaveableStateHolder` in `App()` behält halb Getipptes in Chat und Einkauf beim Tabwechsel. `singleTop` verhindert ein zweites Fenster beim Tipp auf eine Benachrichtigung.
 - Theme: `lightColorScheme`/`darkColorScheme` je nach Systemeinstellung.
 - Barrierefreiheit: alle Icon-Buttons haben eine `contentDescription`, klickbare Listeneinträge ein `onClickLabel` („Bearbeiten“), Kalendertage die Rolle `Button`.
 
@@ -302,6 +308,7 @@ Gemessen im Emulator (x86_64, 4 Kerne eines Ryzen 7 5700X; auf Handys dauert es 
 | `RECORD_AUDIO` | Spracheingabe (Laufzeitabfrage beim ersten Tipp aufs Mikrofon) |
 | `POST_NOTIFICATIONS` | Benachrichtigungen (Laufzeitabfrage ab Android 13) |
 | `RECEIVE_BOOT_COMPLETED` | Erinnerungen nach Neustart neu planen |
+| `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC` | KI-Antworten und Downloads laufen weiter, wenn die App im Hintergrund ist |
 | `USE_EXACT_ALARM` | pünktliche Erinnerungen ab Android 13 (für Kalender-Apps vorgesehen) |
 | `SCHEDULE_EXACT_ALARM` (bis API 32) | pünktliche Erinnerungen auf Android 12/12L |
 
@@ -322,7 +329,7 @@ Keine Speicher- oder Foto-Berechtigung: `MediaStore.Downloads` und der Foto-Pick
 | Eingaben vom Modell | Werden validiert (`Store.validate`), URLs auf http(s) begrenzt, Dateinamen bereinigt | – |
 | Prompt-Injection | Webinhalte und Bilder gehen ungefiltert ans Modell, das alle Listen ändern kann. Hinausschicken kann es sie per `fetch_url` nicht: erlaubt sind nur Adressen aus `web_search` oder aus Nutzer-Nachrichten (`Chat.mayFetch`) | Bestätigung vor Löschen, Tool-Freigaben pro Sitzung |
 | Datenabfluss | An den Anbieter gehen Chatverlauf, Bilder und alles, was der Agent per Tool liest | vertrauenswürdigen/lokalen Anbieter wählen |
-| Backup | Android-Auto-Backup ist nicht deaktiviert, die App-Daten können in die Cloud-Sicherung gelangen | `android:allowBackup="false"` oder Backup-Regeln |
+| Backup | Android-Auto-Backup ist nicht deaktiviert, Einträge und Einstellungen samt API-Key können in die Cloud-Sicherung gelangen, Chats nicht | `android:allowBackup="false"` oder Backup-Regeln |
 
 ---
 
@@ -343,6 +350,11 @@ Keine Speicher- oder Foto-Berechtigung: `MediaStore.Downloads` und der Foto-Pick
 | `AgentToolsTest.reminderIsScheduledBeforeStart` | `Notify.sync` setzt den Alarm auf Start − `remind_min` |
 | `AgentToolsTest.onlyTheNextHundredRemindersGetAnAlarm` | Höchstens 100 Alarme, und zwar die nächsten |
 | `AgentToolsTest.missedReminderIsShownAfterRebootButNotAfterTimezoneChange` | Verpasste Erinnerung kommt nach dem Neustart, nicht beim Zeitzonenwechsel |
+| `AgentToolsTest.reminderNamesTheDayUnlessItIsToday` | Erinnerung nennt Wochentag und Datum, wenn der Termin nicht heute ist |
+| `AgentToolsTest.workServiceRunsExactlyAsLongAsThereIsWork` | Vordergrunddienst startet einmal und stoppt nach der letzten Arbeit |
+| `AgentToolsTest.chatsFromOldVersionsLeaveTheBackup` | `initApp` verschiebt Chats aus `filesDir` |
+| `AgentToolsTest.oddRepliesNeitherCrashNorDisappear` | Antwort ohne `role`, in Teilen oder leer; Wochentag im System-Prompt |
+| `AgentToolsTest.pageEncodingComesFromTheServer` | Zeichenkodierung aus dem `Content-Type` |
 | `AgentToolsTest.chatsAreKeptApartAndSurviveARestart` | Mehrere Chats, Übernahme von `chat.json`, Neustart, Löschen |
 | `AgentToolsTest.unreadableChatIsNeverOverwritten` | Eine kaputte Chat-Datei wird nicht überschrieben |
 | `AgentToolsTest.warnsWhenThePhoneIsTooWeakForASpeechModel` | Warnung bei zu wenig Arbeitsspeicher, Speicherplatz oder altem Prozessor; Modellwahl bleibt gespeichert |
@@ -376,11 +388,9 @@ Keine Speicher- oder Foto-Berechtigung: `MediaStore.Downloads` und der Foto-Pick
 | compileSdk / targetSdk / minSdk | 35 / 35 / 29 |
 | Compose BOM | 2024.12.01 (Material 3, material-icons-core) |
 | activity-compose | 1.9.3 |
-| Test: JUnit / Robolectric / org.json | 4.13.2 / 4.14.1 / 20240303 |
+| Test: JUnit / Robolectric | 4.13.2 / 4.14.1 |
 
-`org.json` ist als Test-Abhängigkeit eingetragen, weil die `android.jar`-Stubs in reinen JVM-Tests sonst Ausnahmen werfen (relevant für `MarkdownTest` und den Tool-Test).
-
-Release-Build: Signierung ist nicht konfiguriert. Für `assembleRelease` einen `signingConfig` in `app/build.gradle.kts` ergänzen.
+Release-Build: signiert mit demselben Schlüssel wie der Debug-Build (`~/.android/debug.keystore`), damit sich beide übereinander installieren lassen. Der Code wird nicht verkleinert (R8 aus). Für den Play Store wäre ein eigener Schlüssel nötig.
 
 ---
 
@@ -397,7 +407,7 @@ Bewusste Vereinfachungen. Im Code sind sie mit `shortcut:` markiert.
 | `Notify.catchUp()` | Nach einem Neustart kommen auch schon gezeigte Erinnerungen erneut, solange der Termin bevorsteht | das stört → gezeigte IDs merken |
 | Spracheingabe | Erst aufnehmen, dann erkennen, kein Live-Text während des Sprechens; max. 120 s | Live-Anzeige gewünscht → Streaming-API von transcribe.cpp (`transcribe_stream_begin`) |
 | Spracheingabe | Nur arm64-v8a und x86_64 gebaut | ältere 32-Bit-Geräte unterstützt werden sollen → `armeabi-v7a` in `abiFilters` |
-| Spracheingabe | Diktierter Text geht verloren, wenn der Chat-Tab während der Erkennung verlassen wird | stört im Alltag → Text in `Voice` puffern |
+| `charsetOf()` | Beachtet nur die Kodierung, die der Server nennt, nicht `<meta charset>` | Seiten mit kaputten Umlauten auffallen → auch das HTML auswerten |
 | Datenbank | Kein Schema-Versioning (`CREATE TABLE IF NOT EXISTS`) | sich das Schema ändert → `SQLiteOpenHelper` mit `onUpgrade` |
 
 ---
