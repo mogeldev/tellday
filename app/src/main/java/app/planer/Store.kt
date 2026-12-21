@@ -1,0 +1,114 @@
+package app.planer
+
+import android.content.ContentValues
+import android.database.sqlite.SQLiteDatabase
+import androidx.compose.runtime.mutableIntStateOf
+import org.json.JSONObject
+import java.io.File
+import java.time.LocalDateTime
+import java.time.ZoneId
+
+/**
+ * Alle Einträge in SQLite: Tabelle items(id, kind, data), data = Felder des Eintrags als JSON.
+ * UI und KI-Agent arbeiten auf denselben Funktionen.
+ */
+object Store {
+    val KINDS = listOf("shopping", "fitness", "calendar", "notes")
+    val DAYS = listOf("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")
+    val EXERCISES = listOf(
+        "Kniebeuge", "Kreuzheben", "Bankdrücken", "Schulterdrücken", "Klimmzüge", "Rudern (Langhantel)",
+        "Liegestütze", "Dips", "Ausfallschritte", "Beinpresse", "Bizepscurls", "Trizepsdrücken",
+        "Plank", "Crunches", "Burpees", "Seilspringen", "Laufen", "Radfahren", "Rudergerät", "Dehnen",
+    )
+    private val REQUIRED = mapOf(
+        "shopping" to listOf("name"),
+        "fitness" to listOf("exercise", "day"),
+        "calendar" to listOf("title", "start"),
+        "notes" to listOf("text"),
+    )
+
+    private var db: SQLiteDatabase? = null
+
+    /** Compose beobachtet diesen Zähler: jede Änderung zeichnet die UI neu. */
+    val version = mutableIntStateOf(0)
+
+    /** Läuft nach jeder Kalender-Änderung (Erinnerungen neu planen). */
+    var onChange: () -> Unit = {}
+
+    @Synchronized
+    fun load(f: File) {
+        if (db?.path == f.path) return
+        db?.close()
+        f.parentFile?.mkdirs() // databases/ existiert beim ersten Start noch nicht
+        db = SQLiteDatabase.openOrCreateDatabase(f, null).apply {
+            // AUTOINCREMENT: gelöschte IDs werden nie wiederverwendet (der Agent merkt sich IDs)
+            execSQL("CREATE TABLE IF NOT EXISTS items (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, data TEXT NOT NULL)")
+        }
+    }
+
+    private fun db() = db ?: error("Store nicht geladen")
+
+    @Synchronized
+    fun list(kind: String): List<JSONObject> {
+        checkKind(kind)
+        return db().rawQuery("SELECT id, data FROM items WHERE kind = ? ORDER BY id", arrayOf(kind)).use { c ->
+            generateSequence { if (c.moveToNext()) JSONObject(c.getString(1)).put("id", c.getInt(0)) else null }.toList()
+        }
+    }
+
+    @Synchronized
+    fun add(kind: String, item: JSONObject): JSONObject {
+        checkKind(kind)
+        item.keys().asSequence().filter { item.isNull(it) || it == "id" }.toList().forEach { item.remove(it) }
+        validate(kind, item)
+        val id = db().insertOrThrow("items", null, ContentValues().apply { put("kind", kind); put("data", item.toString()) })
+        changed(kind)
+        return item.put("id", id.toInt())
+    }
+
+    @Synchronized
+    fun update(kind: String, id: Int, fields: JSONObject): JSONObject? {
+        val merged = list(kind).find { it.getInt("id") == id } ?: return null
+        merged.remove("id")
+        fields.keys().forEach {
+            when {
+                it == "id" -> {}
+                fields.isNull(it) -> merged.remove(it) // null entfernt das Feld
+                else -> merged.put(it, fields.get(it))
+            }
+        }
+        validate(kind, merged)
+        db().update("items", ContentValues().apply { put("data", merged.toString()) }, "id = ? AND kind = ?", arrayOf("$id", kind))
+        changed(kind)
+        return merged.put("id", id)
+    }
+
+    @Synchronized
+    fun remove(kind: String, id: Int): Boolean {
+        checkKind(kind)
+        if (db().delete("items", "id = ? AND kind = ?", arrayOf("$id", kind)) == 0) return false
+        changed(kind)
+        return true
+    }
+
+    private fun checkKind(kind: String) = require(kind in KINDS) { "Unbekannte Liste '$kind', erlaubt: $KINDS" }
+
+    private fun validate(kind: String, item: JSONObject) {
+        REQUIRED.getValue(kind).forEach { require(item.optString(it).isNotBlank()) { "Feld '$it' fehlt" } }
+        if (kind == "calendar") requireNotNull(eventMillis(item)) { "start muss das Format yyyy-MM-ddTHH:mm haben" }
+        // Text wie "8-12" zeigt die Oberfläche sonst als 0 an
+        val numbers = listOf("remind_min") + if (kind == "fitness") listOf("sets", "reps", "weight") else emptyList()
+        numbers.forEach { if (item.has(it)) require(item.opt(it) is Number) { "$it muss eine Zahl sein" } }
+        if (kind == "fitness") require(item.getString("day") in DAYS) { "day muss einer von $DAYS sein" }
+    }
+
+    private fun changed(kind: String) {
+        version.intValue++
+        if (kind == "calendar") onChange()
+    }
+}
+
+/** Startzeit eines Termins in Epoch-Millis, null bei ungültigem Format. */
+fun eventMillis(e: JSONObject): Long? = runCatching {
+    LocalDateTime.parse(e.getString("start")).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+}.getOrNull()

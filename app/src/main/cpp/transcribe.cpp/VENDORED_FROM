@@ -1,0 +1,4 @@
+2763a3e277ce18aba356ea6cefd6deb5e2bd0de8
+https://gitlab.futo.org/keyboard/transcribe.cpp
+Nur CPU-Backend übernommen: ggml/src/ggml-{blas,cann,cuda,hexagon,hip,metal,musa,opencl,openvino,rpc,sycl,virtgpu,vulkan,webgpu,zdnn,zendnn} entfernt (auf Android nie gebaut).
+Ebenfalls entfernt, weil nie gebaut: ggml/{examples,tests,docs,ci,scripts}.

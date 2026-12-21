@@ -1,0 +1,47 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
+}
+
+android {
+    namespace = "app.planer"
+    compileSdk = 35
+    defaultConfig {
+        applicationId = "app.planer"
+        minSdk = 29 // MediaStore.Downloads
+        targetSdk = 35
+        versionCode = 1
+        versionName = "1.0"
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") } // Handys + Emulator
+        externalNativeBuild {
+            // Sprach-Engine immer optimiert bauen, im Debug-Build wäre sie um ein Vielfaches langsamer
+            cmake { arguments += "-DCMAKE_BUILD_TYPE=Release" }
+        }
+    }
+    ndkVersion = "30.0.16248370"
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+            // ggml object paths are deep; inside a long project path ninja hits Windows MAX_PATH (260)
+            buildStagingDirectory = file("${System.getProperty("user.home")}/.planer-cxx")
+        }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = "17" }
+    buildFeatures { compose = true }
+}
+
+dependencies {
+    implementation(platform("androidx.compose:compose-bom:2024.12.01"))
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-core")
+    implementation("androidx.activity:activity-compose:1.9.3")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1") // echtes SQLite im JVM-Test
+    testImplementation("org.json:json:20240303") // echte org.json statt android.jar-Stubs
+}
