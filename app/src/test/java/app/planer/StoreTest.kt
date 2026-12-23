@@ -207,6 +207,22 @@ class StoreTest {
     }
 
     @Test
+    fun manyAreDeletedWithOneChangeAndCanBeRestored() {
+        Store.load(File.createTempFile("bulk", ".db").apply { delete() })
+        val ids = (1..3).map { Store.add("tasks", JSONObject().put("title", "$it")).getInt("id") }
+        val told = mutableListOf<String>()
+        Store.onChange = { told += it }
+        val deleted = mutableListOf<Change>()
+        Store.record(deleted) { Store.removeAll("tasks", ids.take(2) + 999) }
+        assertEquals(listOf("tasks"), told)
+        assertEquals(listOf(ids[2]), Store.list("tasks").map { it.getInt("id") })
+        assertTrue(Store.undo(deleted))
+        assertEquals(ids, Store.list("tasks").map { it.getInt("id") })
+        assertFalse(Store.removeAll("tasks", listOf(999)))
+        Store.onChange = {}
+    }
+
+    @Test
     fun widgetShowsTheDay() {
         Store.load(File.createTempFile("widget", ".db").apply { delete() })
         val monday = LocalDate.of(2026, 12, 21)

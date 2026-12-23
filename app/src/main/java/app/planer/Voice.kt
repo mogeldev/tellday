@@ -22,13 +22,14 @@ import java.net.URL
 import java.security.MessageDigest
 
 /** Sprachmodelle zur Auswahl. [ramMb]: so viel Arbeitsspeicher muss das Handy haben (wie Android ihn meldet, also etwas unter der Werbeangabe). */
-enum class SpeechModel(val title: String, val note: String, repo: String, val file: String, val sizeMb: Int, val ramMb: Int, val sha256: String) {
-    BASE("Whisper base", "schnell, macht mehr Fehler", "whisper-base", "whisper-base-Q8_0.gguf", 85, 1500, "81c069428bc8a24551a8169cf31cf09bcfd9d4cf50389ae281323c9aa9648c81"),
-    SMALL("Whisper small", "genauer, aber langsamer", "whisper-small", "whisper-small-Q8_0.gguf", 270, 2500, "9b9c8811bbcc82a7766f0fb0925614bdacb0923b2cc630daeac17108b655b860"),
-    MEDIUM("Whisper medium", "noch genauer, aber sehr langsam", "whisper-medium", "whisper-medium-Q4_K_M.gguf", 504, 3500, "6c9cad9c41d1fa0fcc624898f7ee3485b66127627878081a5655c6f6f3ce20ab"),
-    PARAKEET("Parakeet v3", "am genauesten, braucht viel Speicher", "parakeet-tdt-0.6b-v3", "parakeet-tdt-0.6b-v3-Q4_K_M.gguf", 485, 5000, "b68557be1e3c40207fd7c4bd9d63f1d3316b963f15325bfb0cc16a8bb0ffd181");
+enum class SpeechModel(val title: String, val note: String, repo: String, rev: String, val file: String, val sizeMb: Int, val ramMb: Int, val sha256: String) {
+    BASE("Whisper base", "schnell, macht mehr Fehler", "whisper-base", "42fcd2077de47c36d779309e0e91b76ec620f56d", "whisper-base-Q8_0.gguf", 85, 1500, "81c069428bc8a24551a8169cf31cf09bcfd9d4cf50389ae281323c9aa9648c81"),
+    SMALL("Whisper small", "genauer, aber langsamer", "whisper-small", "4afdc7942ecf1997f359deae48a63506b062eac4", "whisper-small-Q8_0.gguf", 270, 2500, "9b9c8811bbcc82a7766f0fb0925614bdacb0923b2cc630daeac17108b655b860"),
+    MEDIUM("Whisper medium", "noch genauer, aber sehr langsam", "whisper-medium", "60cfb00405a9a5bb85ee347ef93b68df7a311dc5", "whisper-medium-Q4_K_M.gguf", 504, 3500, "6c9cad9c41d1fa0fcc624898f7ee3485b66127627878081a5655c6f6f3ce20ab"),
+    PARAKEET("Parakeet v3", "am genauesten, braucht viel Speicher", "parakeet-tdt-0.6b-v3", "d8d8c32cb2017c57e5307767343e97870f8a7f53", "parakeet-tdt-0.6b-v3-Q4_K_M.gguf", 485, 5000, "b68557be1e3c40207fd7c4bd9d63f1d3316b963f15325bfb0cc16a8bb0ffd181");
 
-    val url = "https://huggingface.co/handy-computer/$repo-gguf/resolve/main/$file"
+    // Fester Commit statt "main": Eine neue Datei beim Anbieter bräche sonst die Prüfsumme
+    val url = "https://huggingface.co/handy-computer/$repo-gguf/resolve/$rev/$file"
 
     fun path(ctx: Context) = File(ctx.noBackupFilesDir, file) // nicht im Backup: siehe initApp
 

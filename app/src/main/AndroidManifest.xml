@@ -15,7 +15,9 @@
         android:label="Tellday"
         android:icon="@mipmap/ic_launcher"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
-        android:usesCleartextTraffic="true">
+        android:usesCleartextTraffic="true"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules">
 
         <!-- configChanges: Drehen oder Wechsel in den Dunkelmodus verwirft sonst offene Dialoge samt getipptem Text -->
         <activity

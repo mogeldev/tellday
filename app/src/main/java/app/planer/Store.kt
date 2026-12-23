@@ -129,12 +129,20 @@ object Store {
 
     /** Eine Einkaufsliste nimmt ihre Artikel mit, ein Trainingsplan seine Übungen. */
     @Synchronized
-    fun remove(kind: String, id: Int): Boolean {
+    fun remove(kind: String, id: Int): Boolean = removeAll(kind, listOf(id))
+
+    /** Mehrere auf einmal: eine Transaktion und nur eine Änderungsmeldung (Wecker, Widget); false: keinen davon gab es. */
+    @Synchronized
+    fun removeAll(kind: String, ids: List<Int>): Boolean {
         checkKind(kind)
-        if (list(kind).none { it.getInt("id") == id }) return false
+        val wanted = ids.toSet()
+        val found = list(kind).map { it.getInt("id") }.filter { it in wanted }
+        if (found.isEmpty()) return false
         transaction {
-            children(kind, id).forEach { (child, childId) -> delete(child, childId) }
-            delete(kind, id) // zuletzt: undo läuft rückwärts und braucht die Liste vor ihren Artikeln
+            for (id in found) {
+                children(kind, id).forEach { (child, childId) -> delete(child, childId) }
+                delete(kind, id) // zuletzt: undo läuft rückwärts und braucht die Liste vor ihren Artikeln
+            }
         }
         changed(kind)
         return true

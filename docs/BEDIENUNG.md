@@ -24,7 +24,7 @@ Diese Anleitung beschreibt die App aus Nutzersicht: Einrichtung, die sechs Tabs 
 **Installieren und aktualisieren:** APK auf dem Handy antippen und „Installation aus unbekannten Quellen“ erlauben. Neue Versionen einfach über die alte installieren, die Daten bleiben erhalten.
 
 1. **Benachrichtigungen erlauben.** Ab Android 13 fragt die App beim Start danach. Ohne diese Erlaubnis gibt es keine Termin-Erinnerungen und keine Hinweise vom Agenten. Nachträglich: *Einstellungen → Apps → Tellday → Benachrichtigungen*.
-2. **KI-Schnittstelle einrichten.** Der Dialog „Neue KI-Schnittstelle“ öffnet sich automatisch, sobald du das erste Mal den Chat-Tab antippst. Nach „Speichern“ und „Fertig“ wählst du das Modell. Später findest du alles im Chat-Tab unter **⋮ → KI-Schnittstellen**.
+2. **KI-Schnittstelle einrichten.** Der Dialog „Neue KI-Schnittstelle“ öffnet sich automatisch, sobald du das erste Mal den Chat-Tab antippst. Nach „Speichern“ und „Fertig“ wählst du das Modell. Später findest du alles auf jedem Tab unter **⚙ → KI-Schnittstellen**.
 
 | Feld | Bedeutung | Standard |
 |------|-----------|----------|
@@ -66,11 +66,12 @@ Der Chat-Tab ist die Zentrale: Alles, was die anderen Tabs können, kann der Age
 - **Diktieren:** Auf das Mikrofon neben ⊕ tippen, sprechen, erneut tippen. Der erkannte Text wird ans Eingabefeld angehängt und kann vor dem Senden korrigiert werden. Siehe [Spracheingabe](#spracheingabe).
 - **Bild mitschicken:** Auf **⊕** links neben dem Eingabefeld tippen und ein Bild wählen. Über dem Eingabefeld erscheint „Bild angehängt“, mit ✕ lässt es sich wieder entfernen. Text dazu ist optional. Das Bild erscheint danach in deiner Nachricht. Siehe [Bilder](#bilder).
 - Werkzeugaufrufe des Agenten erscheinen als kleine graue Zeilen (z. B. `⚙ add_item`, `⚙ web_search`). So ist nachvollziehbar, was er getan hat.
-- Antworten werden mit Markdown formatiert: Überschriften, Listen, **fett**, *kursiv*, `Code`, Codeblöcke und Links. Links lassen sich antippen.
+- Antworten werden mit Markdown formatiert: Überschriften, Listen, **fett**, *kursiv*, `Code`, Codeblöcke und Links. Links lassen sich antippen. Stammt die Adresse weder aus der Suche noch von dir, steht sie ausgeschrieben dahinter.
 - Antworttext lässt sich durch langes Drücken markieren und kopieren.
 - Hat der Agent im Web gesucht, stehen unter seiner Antwort die Seiten **„Aus dem Web“**: zuerst die, die er gelesen hat, dann weitere Treffer. Antippen öffnet sie im Browser deines Handys. Auch Adressen im Antworttext lassen sich antippen.
 - Erzeugt der Agent eine Datei, erscheint im Verlauf ein Chip **„Öffnen: Download/…“**.
-- **⋮ → KI-Schnittstellen** zeigt alle eingetragenen Anbieter: antippen zum Ändern oder Löschen, unten einen weiteren hinzufügen.
+- Das Zahnrad **⚙** oben rechts auf jedem Tab öffnet die Einstellungen der ganzen App: KI-Schnittstellen, Spracheingabe, Gedächtnis und Persönlichkeit. Das Menü **⋮** daneben betrifft nur den offenen Chat.
+- **⚙ → KI-Schnittstellen** zeigt alle eingetragenen Anbieter: antippen zum Ändern oder Löschen, unten einen weiteren hinzufügen.
 
 **Stoppen, Nochmal, Rückgängig**
 
@@ -80,7 +81,20 @@ Der Chat-Tab ist die Zentrale: Alles, was die anderen Tabs können, kann der Age
 
 **Gedächtnis**
 
-Unter **⋮ → Gedächtnis** steht, was die KI in jedem Chat über dich wissen soll, z. B. „Ich esse vegetarisch“ oder „Ich trainiere nur mit Kurzhanteln“. Du kannst Einträge anlegen, ändern und löschen (je höchstens 500 Zeichen). Der Agent merkt sich auch selbst etwas, wenn du es ihm im Chat sagst. Das Gedächtnis geht mit jeder Nachricht an den KI-Anbieter.
+Unter **⚙ → Gedächtnis** steht, was die KI in jedem Chat über dich wissen soll, z. B. „Ich esse vegetarisch“ oder „Ich trainiere nur mit Kurzhanteln“. Du kannst Einträge anlegen, ändern und löschen (je höchstens 500 Zeichen). Der Agent merkt sich auch selbst etwas, wenn du es ihm im Chat sagst (nicht in einer Antwort, für die er gerade im Web war). Das Gedächtnis geht mit jeder Nachricht an den KI-Anbieter.
+
+**Persönlichkeit**
+
+Unter **⚙ → Persönlichkeit** wählst du, wie die KI mit dir redet. Die Wahl gilt für alle Chats ab der nächsten Nachricht. Was die KI tut und darf, ändert sich nicht.
+
+| Profil | Tonfall |
+|--------|---------|
+| Standard | knapp und neutral (Vorgabe) |
+| Kumpel / Kumpeline | locker, per Du, gern mit Emoji |
+| Coach / Coachin | motivierend, erinnert an Training und offene Aufgaben |
+| Minimalist / Minimalistin | so wenige Wörter wie möglich |
+
+Männliche und weibliche Variante unterscheiden sich nur dort, wo die KI von sich selbst spricht.
 
 **Modell wählen**
 
@@ -110,6 +124,14 @@ Wie viel vom Verlauf die KI sieht, stellst du für jeden Chat einzeln ein: **⋮
 - Nennt der Anbieter die Grenze des Modells, bietet die App höchstens diese an. Sonst musst du sie selbst beachten.
 - Passt nicht mehr alles hinein, fallen die ältesten Nachrichten weg. Sie bleiben sichtbar, der Agent „vergisst“ sie aber.
 - Der ganze Verlauf geht bei jeder Nachricht erneut an die KI. Lange Chats mit großem Fenster kosten deshalb mehr und antworten langsamer.
+
+**Denkaufwand (Reasoning Effort)**
+
+Unter **⋮ → Denkaufwand** stellst du für jeden Chat ein, wie lange die KI vor der Antwort nachdenkt: *Standard*, *Niedrig*, *Mittel* oder *Hoch*. Neue Chats übernehmen die letzte Wahl.
+
+- *Standard* schickt nichts mit, das Modell entscheidet selbst.
+- Mehr Denkaufwand dauert länger und kostet mehr.
+- Nicht jedes Modell unterstützt die Einstellung. Meldet der Anbieter dann `Fehler: HTTP 400`, stelle wieder *Standard* ein.
 
 **Fehler**
 
@@ -141,7 +163,7 @@ Die Spracherkennung läuft **komplett auf dem Gerät**, ohne Internet und ohne C
 
 **Sprachmodell wählen**
 
-Unter **⋮ → Spracheingabe** im Chat-Tab:
+Unter **⚙ → Spracheingabe**:
 
 | Modell | Download | Falsche Wörter auf Deutsch (laut Modellkarte) |
 |--------|----------|-----------------------------------------------|
@@ -234,7 +256,7 @@ Der Agent kann auch Übungen außerhalb des Katalogs eintragen (z. B. „Hip Thr
 
 **Termine**
 
-- **Hinzufügen:** **+** neben der Tagesüberschrift. Vorbelegt sind der gewählte Tag, 09:00 Uhr und eine Erinnerung 15 Minuten vorher.
+- **Hinzufügen:** **+** oben rechts. Vorbelegt sind der gewählte Tag, 09:00 Uhr und eine Erinnerung 15 Minuten vorher.
 - **Felder:**
   - *Titel* (Pflicht)
   - *Datum* und *Uhrzeit*: antippen und auswählen
@@ -303,7 +325,7 @@ Der Agent speichert Dateien über das Tool `create_file` im öffentlichen Ordner
 ## Daten, Backup, Zurücksetzen
 
 - Einträge, Chatverlauf und Einstellungen liegen ausschließlich im privaten Speicher der App. Details in [ARCHITEKTUR.md](ARCHITEKTUR.md#datenhaltung).
-- **Kein Sync** zwischen Geräten. Ist die Android-Datensicherung (Google One/Gerätesicherung) aktiv, werden Listen, Termine, Notizen und Einstellungen dort üblicherweise mitgesichert. **Chats und Sprachmodelle nicht:** Android sichert höchstens 25 MB je App, mit vielen Fotos in Chats würde sonst gar nichts mehr gesichert. Auf ein neues Handy ziehen Chats deshalb nicht mit um.
+- **Kein Sync** zwischen Geräten. Ist die Android-Datensicherung (Google One/Gerätesicherung) aktiv, werden Listen, Termine und Notizen dort üblicherweise mitgesichert. **Einstellungen nicht,** weil darin die API-Keys stehen: Auf einem neuen Handy trägst du die KI-Schnittstellen neu ein. **Chats und Sprachmodelle auch nicht:** Android sichert höchstens 25 MB je App, mit vielen Fotos in Chats würde sonst gar nichts mehr gesichert. Auf ein neues Handy ziehen Chats deshalb nicht mit um.
 - **Alles zurücksetzen:** *Einstellungen → Apps → Tellday → Speicher → Daten löschen*. Das entfernt Einträge, Chat, Einstellungen und das Sprachmodell (wird bei Bedarf neu geladen). Dateien im Download-Ordner bleiben.
 - **Deinstallieren** löscht die App-Daten ebenfalls, die Dateien im Download-Ordner bleiben.
 
@@ -313,11 +335,11 @@ Der Agent speichert Dateien über das Tool `create_file` im öffentlichen Ordner
 
 | Meldung / Verhalten | Ursache | Lösung |
 |---------------------|---------|--------|
-| `Fehler: HTTP 401` | API-Key fehlt oder ist falsch | Key unter **⋮ → KI-Schnittstellen** prüfen |
+| `Fehler: HTTP 401` | API-Key fehlt oder ist falsch | Key unter **⚙ → KI-Schnittstellen** prüfen |
 | `Fehler: HTTP 404` | Base-URL falsch (z. B. `/chat/completions` angehängt oder `/v1` vergessen) | Base-URL laut [AGENT.md](AGENT.md#anbieter-einrichten) eintragen |
 | `Fehler: HTTP 400 …model…` | Modellname unbekannt | genauen Modellnamen des Anbieters verwenden |
 | `Fehler: HTTP 400 …context…` / `…maximum…tokens…` | Verlauf ist länger, als das Modell erlaubt | **⋮ → Kontextfenster** kleiner stellen oder neuen Chat beginnen |
-| „Liste nicht geladen: …“ | Key oder Base-URL falsch, oder der Anbieter bietet keine Liste an | beides unter **⋮ → KI-Schnittstellen** prüfen, sonst Modellnamen ins Suchfeld eingeben |
+| „Liste nicht geladen: …“ | Key oder Base-URL falsch, oder der Anbieter bietet keine Liste an | beides unter **⚙ → KI-Schnittstellen** prüfen, sonst Modellnamen ins Suchfeld eingeben |
 | `Fehler: Kein Modell gewählt` | Schnittstelle des Chats wurde gelöscht | Modell unter dem Chat-Titel neu wählen |
 | `Fehler: HTTP 400 …tools…` | Modell/Server kann kein Tool-Calling | anderes Modell wählen |
 | `Fehler: HTTP 400` nur mit Bild | Modell versteht keine Bilder | Vision-fähiges Modell wählen |
@@ -329,6 +351,6 @@ Der Agent speichert Dateien über das Tool `create_file` im öffentlichen Ordner
 | Keine Erinnerung | Benachrichtigungen verboten oder Akku-Optimierung | siehe [Benachrichtigungen](#benachrichtigungen) |
 | „Spracheingabe: Modell-Download: HTTP …“ / Netzwerkfehler | Kein Internet beim ersten Gebrauch, oder Hugging Face nicht erreichbar | später im WLAN erneut tippen |
 | „Spracheingabe: Modell beschädigt (Prüfsumme)“ | Download abgebrochen oder verändert | erneut tippen, der Download startet neu |
-| App schließt sich beim Erkennen | Zu wenig Arbeitsspeicher für das Sprachmodell | unter **⋮ → Spracheingabe** ein kleineres wählen |
+| App schließt sich beim Erkennen | Zu wenig Arbeitsspeicher für das Sprachmodell | unter **⚙ → Spracheingabe** ein kleineres wählen |
 | „Spracheingabe: Mikrofon nicht verfügbar“ | Eine andere App nutzt das Mikrofon (z. B. ein Anruf) | andere App beenden, erneut versuchen |
 | Diktat sehr langsam | älteres Gerät, lange Aufnahme | kürzere Abschnitte diktieren |

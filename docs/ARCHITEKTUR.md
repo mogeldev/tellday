@@ -126,11 +126,11 @@ Jede erfolgreiche Änderung erhöht `version`. Danach läuft `onChange(kind)` (E
 
 ### Chatverlauf
 
-`/data/data/app.planer/no_backup/chats/<Zeitstempel>.json`, eine Datei je Chat (nicht im Backup, weil Fotos die Grenze von 25 MB sprengen, siehe [Modelle](#modelle)): erste Zeile Kopfdaten `{title, updated, context, model}` (`model`: `{provider, id, context}`), zweite Zeile das JSON-Array der Nachrichten im OpenAI-Format (ohne System-Prompt). Für die Chat-Liste liest die App nur die erste Zeile, den Verlauf erst beim Öffnen. Ein leerer Chat hat noch keine Datei. Ein `chat.json` aus Versionen mit nur einem Chat übernimmt `Agent.load`. Geschrieben nach der Nutzer-Nachricht, nach jedem fertigen Durchlauf, am Ende und beim Umbenennen, über `android.util.AtomicFile`: Wird die App mitten im Schreiben beendet, bleibt die alte Datei gültig. Bilder stecken als Data-URL (Base64) in den Nachrichten, aber nur in den letzten 3 Nutzer-Nachrichten. Ältere ersetzt `send` durch den Text `[Bild]`, damit die Datei klein bleibt.
+`/data/data/app.planer/no_backup/chats/<Zeitstempel>.json`, eine Datei je Chat (nicht im Backup, weil Fotos die Grenze von 25 MB sprengen, siehe [Modelle](#modelle)): erste Zeile Kopfdaten `{title, updated, context, effort, model}` (`model`: `{provider, id, context}`), zweite Zeile das JSON-Array der Nachrichten im OpenAI-Format (ohne System-Prompt). Für die Chat-Liste liest die App nur die erste Zeile, den Verlauf erst beim Öffnen. Ein leerer Chat hat noch keine Datei. Ein `chat.json` aus Versionen mit nur einem Chat übernimmt `Agent.load`. Geschrieben nach der Nutzer-Nachricht, nach jedem fertigen Durchlauf, am Ende und beim Umbenennen, über `android.util.AtomicFile`: Wird die App mitten im Schreiben beendet, bleibt die alte Datei gültig. Bilder stecken als Data-URL (Base64) in den Nachrichten, aber nur in den letzten 3 Nutzer-Nachrichten. Ältere ersetzt `send` durch den Text `[Bild]`, damit die Datei klein bleibt.
 
 ### Einstellungen
 
-SharedPreferences `settings`, Schlüssel `providers` (JSON-Array der KI-Schnittstellen: `{id, name, url, key}`), `speech_model` (Name aus `SpeechModel`), `last_model` (Vorgabe für neue Chats: `{provider, id, context}`, `context` 0 = Größe unbekannt), `list` und `plan` (zuletzt gewählte Einkaufsliste und Trainingsplan), `reminded_until` (bis wann Erinnerungen gezeigt sind, Epoch-Millis). Die einzelne Schnittstelle aus älteren Versionen (`base_url`, `api_key`, `model`) übernimmt `Agent.loadProviders`.
+SharedPreferences `settings`, Schlüssel `providers` (JSON-Array der KI-Schnittstellen: `{id, name, url, key}`), `speech_model` (Name aus `SpeechModel`), `persona` (Name aus `Persona`, Tonfall des Assistenten), `last_effort` (Name aus `Effort`, Vorgabe für den Denkaufwand neuer Chats), `last_model` (Vorgabe für neue Chats: `{provider, id, context}`, `context` 0 = Größe unbekannt), `list` und `plan` (zuletzt gewählte Einkaufsliste und Trainingsplan), `reminded_until` (bis wann Erinnerungen gezeigt sind, Epoch-Millis). Die einzelne Schnittstelle aus älteren Versionen (`base_url`, `api_key`, `model`) übernimmt `Agent.loadProviders`.
 
 ---
 
@@ -153,7 +153,7 @@ Jeder Chat ist ein `Chat`-Objekt mit eigenem Verlauf, `busy` und `error`; mehrer
 
 **Rückgängig:** `runTool` zeichnet Änderungen mit `Store.record` in `Chat.changes` auf (bis zur nächsten Nachricht, nur im Arbeitsspeicher). `undoChanges` nimmt sie zurück und vermerkt das im Verlauf, damit das Modell es weiß.
 
-**Gedächtnis:** `Agent.system()` hängt alle Einträge aus `memory` an den System-Prompt.
+**Gedächtnis:** `Agent.system()` hängt alle Einträge aus `memory` an den System-Prompt. Nach `web_search`/`fetch_url` sperrt `runTool` das Schreiben dorthin bis zur nächsten Nutzer-Nachricht (`Chat.readWeb`).
 
 `runTool()` fängt **jede** Exception und gibt sie als `"Fehler: …"` an das Modell zurück. Das Modell kann sich so selbst korrigieren, und die App stürzt nicht ab.
 
@@ -215,7 +215,7 @@ Voice.toggle() ──► ensureModel()  ── HTTPS ──► huggingface.co (e
 
 ### Modelle
 
-`SpeechModel` in `Voice.kt` nennt je Modell Datei, Größe, SHA-256 und nötigen Arbeitsspeicher. Die Wahl steht in den SharedPreferences unter `speech_model`.
+`SpeechModel` in `Voice.kt` nennt je Modell Commit bei Hugging Face, Datei, Größe, SHA-256 und nötigen Arbeitsspeicher. Die Wahl steht in den SharedPreferences unter `speech_model`.
 
 | | |
 |-|-|
@@ -223,7 +223,7 @@ Voice.toggle() ──► ensureModel()  ── HTTPS ──► huggingface.co (e
 | Whisper small | `whisper-small-Q8_0.gguf`, Apache-2.0 |
 | Whisper medium | `whisper-medium-Q4_K_M.gguf`, Apache-2.0 |
 | Parakeet TDT 0.6b v3 | `parakeet-tdt-0.6b-v3-Q4_K_M.gguf`, CC BY 4.0 (NVIDIA) |
-| Quelle | `https://huggingface.co/handy-computer/<Modell>-gguf` |
+| Quelle | `https://huggingface.co/handy-computer/<Modell>-gguf`, fester Commit |
 | Ablage | `noBackupFilesDir` (Zwischenstand `.part`). Nicht in `filesDir`: Androids Cloud-Backup sichert höchstens 25 MB je App, mit dem Modell würde gar nichts mehr gesichert. `initApp` verschiebt ein Modell aus älteren Versionen. `ensureModel` löscht zuerst `.part`-Reste abgebrochener Downloads. |
 
 **Handy-Prüfung:** `Phone.read` liest Arbeitsspeicher (`ActivityManager.MemoryInfo.totalMem`), freien Speicherplatz, Kerne und die Prozessor-Merkmale aus `/proc/cpuinfo` (ohne `asimddp` gilt er als alt). `SpeechModel.problem` macht daraus die Warnung im Dialog.
@@ -347,9 +347,9 @@ Keine Speicher- oder Foto-Berechtigung: `MediaStore.Downloads` und der Foto-Pick
 | Sprachmodell | Wird per HTTPS geladen und vor der Nutzung per SHA-256 geprüft | – |
 | Sprachaufnahmen | Bleiben im Speicher, werden nicht gespeichert und nicht gesendet | – |
 | Eingaben vom Modell | Werden validiert (`Store.validate`), URLs auf http(s) begrenzt, Dateinamen bereinigt | – |
-| Prompt-Injection | Webinhalte und Bilder gehen ungefiltert ans Modell, das alle Listen und das Gedächtnis ändern kann (im Chat rückgängig zu machen). Hinausschicken kann es sie per `fetch_url` nicht: erlaubt sind nur Adressen aus `web_search` oder aus Nutzer-Nachrichten (`Chat.mayFetch`) | Bestätigung vor Löschen, Tool-Freigaben pro Sitzung |
+| Prompt-Injection | Webinhalte und Bilder gehen ungefiltert ans Modell, das alle Listen ändern kann (im Chat rückgängig zu machen). Das Gedächtnis ist nach einem Web-Tool bis zur nächsten Nutzer-Nachricht gesperrt. Hinausschicken kann es Daten per `fetch_url` nicht: erlaubt sind nur Adressen aus `web_search` oder aus Nutzer-Nachrichten (`Chat.mayFetch`). Andere Links in Antworten zeigen ihre volle Adresse | Bestätigung vor Löschen, Tool-Freigaben pro Sitzung |
 | Datenabfluss | An den Anbieter gehen Chatverlauf, Bilder und alles, was der Agent per Tool liest | vertrauenswürdigen/lokalen Anbieter wählen |
-| Backup | Android-Auto-Backup ist nicht deaktiviert, Einträge und Einstellungen samt API-Key können in die Cloud-Sicherung gelangen, Chats nicht | `android:allowBackup="false"` oder Backup-Regeln |
+| Backup | Einträge können in die Cloud-Sicherung gelangen. Einstellungen samt API-Key sind ausgeschlossen (`res/xml/backup_rules.xml`, `data_extraction_rules.xml`), Chats liegen außerhalb | `android:allowBackup="false"`, wenn auch Einträge nicht gesichert werden sollen |
 
 ---
 
@@ -370,6 +370,7 @@ Keine Speicher- oder Foto-Berechtigung: `MediaStore.Downloads` und der Foto-Pick
 | `StoreTest.singleDaysOfASeriesCanBeDeleted` | `skip`, und die Serie verschwindet mit ihrem letzten Termin |
 | `StoreTest.invalidSeriesTasksAndMemoriesAreRejected` | Validierung der neuen Felder |
 | `StoreTest.undoRestoresEverythingButLaterChanges` | Rückgängig samt Listen mit Inhalt, spätere Änderungen des Nutzers bleiben |
+| `StoreTest.manyAreDeletedWithOneChangeAndCanBeRestored` | `removeAll` meldet eine Änderung, Rückgängig holt alles zurück |
 | `StoreTest.widgetShowsTheDay` | Zeilen des Widgets |
 | `StoreTest.toolDefinitionsAreValidJson` | `TOOLS` ist gültiges JSON mit 9 Funktionen und Parametern |
 | `AgentToolsTest.reminderIsScheduledBeforeStart` | `Notify.sync` setzt den Alarm auf Start − `remind_min` |
@@ -378,6 +379,8 @@ Keine Speicher- oder Foto-Berechtigung: `MediaStore.Downloads` und der Foto-Pick
 | `AgentToolsTest.aClockSetBackDoesNotSilenceReminders` | Nach Korrektur einer falschen Uhr kommen Erinnerungen wieder |
 | `AgentToolsTest.stoppingWhileTheModelThinksIsImmediateAndCanBeResumed` | Stopp in unter 1 s, „Nochmal“ ohne doppelte Frage |
 | `AgentToolsTest.stoppingBetweenToolsKeepsWhatWasDone` | Stopp mitten in mehreren Tools, Fortsetzen, Rückgängig |
+| `AgentToolsTest.chosenPersonaShapesThePromptAndIsRemembered` | Gewähltes Profil steht im System-Prompt und gilt nach dem Neustart |
+| `AgentToolsTest.reasoningEffortIsSentOnlyWhenChosenAndKeptPerChat` | `reasoning_effort` geht nur bei einer Wahl mit und bleibt je Chat gespeichert |
 | `AgentToolsTest.memoryAndCalendarRangesReachTheModel` | Gedächtnis im System-Prompt, `list_items` mit Zeitraum |
 | `AgentToolsTest.reminderNamesTheDayUnlessItIsToday` | Erinnerung nennt Wochentag und Datum, wenn der Termin nicht heute ist |
 | `AgentToolsTest.workServiceRunsExactlyAsLongAsThereIsWork` | Vordergrunddienst startet einmal und stoppt nach der letzten Arbeit |
@@ -394,9 +397,11 @@ Keine Speicher- oder Foto-Berechtigung: `MediaStore.Downloads` und der Foto-Pick
 | `AgentToolsTest.contextWindowDropsOnlyTheOldestRounds` | Kontextfenster von Chat und Modell, Schnitt nur zwischen Runden |
 | `AgentToolsTest.failedRoundKeepsFinishedToolCallsAndDropsOldImages` | Agent-Schleife gegen einen lokalen Mini-Server: nach HTTP 500 bleibt der fertige Durchlauf erhalten, alte Bilder werden ersetzt |
 | `AgentToolsTest.fetchOnlyOpensAddressesFromSearchOrUser` | `fetch_url` lehnt Adressen ab, die weder aus der Suche noch vom Nutzer stammen |
+| `AgentToolsTest.memoryIsLockedAfterReadingTheWebUntilTheUserWritesAgain` | Nach einem Web-Tool kein Schreiben ins Gedächtnis |
 | `AgentToolsTest.searchResultWithoutSnippetDoesNotShiftTheOthers` | Suchtreffer ohne Snippet verschiebt die anderen nicht |
 | `AgentToolsTest.toolErrorsGoBackToTheModelInsteadOfCrashing` | `runTool` liefert bei kaputtem JSON und `remind_min` als Text „Fehler…“, nichts wird gespeichert |
-| `AgentToolsTest.fetchBlocksLocalNetwork` | `requirePublic` sperrt Loopback, private IPv4-Netze, Link-Local und IPv6-ULA |
+| `AgentToolsTest.fetchBlocksLocalNetwork` | `requirePublic` sperrt Loopback, private IPv4-Netze, 100.64.0.0/10, Link-Local und IPv6-ULA |
+| `MarkdownTest.unknownLinksShowTheirAddress` | Links zu unbekannten Adressen zeigen die Adresse |
 | `MarkdownTest.rendersCommonLlmMarkdown` | Überschrift, Listen, fett, Code, Codeblock, Link-Annotation, `2*3*4` bleibt unformatiert |
 | `MarkdownTest.addressesAreClickableWithoutTrailingPunctuation` | Nackte Adressen und Links mit Klammern, ohne Satzzeichen am Ende |
 

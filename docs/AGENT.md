@@ -64,9 +64,12 @@ User-Agent: Mozilla/5.0 (Linux; Android) Tellday
     {"role": "system", "content": "Du bist der Planungsassistent …"},
     {"role": "user", "content": "Setz Milch auf die Liste"}
   ],
-  "tools": [ … 9 Funktionsdefinitionen … ]
+  "tools": [ … 9 Funktionsdefinitionen … ],
+  "reasoning_effort": "low"
 }
 ```
+
+`reasoning_effort` (`low`, `medium`, `high`) steht nur in der Anfrage, wenn im Chat unter **⋮ → Denkaufwand** etwas anderes als *Standard* gewählt ist.
 
 **Erwartete Antwort:** das Standardformat `choices[0].message` mit `content` und/oder `tool_calls`:
 
@@ -115,7 +118,7 @@ Das Bild wird vorher auf höchstens 1024 px verkleinert und als JPEG kodiert. Bi
 
 ## Anbieter einrichten
 
-Es lassen sich mehrere Schnittstellen eintragen (**⋮ → KI-Schnittstellen**). Jeder Chat merkt sich sein Modell samt Schnittstelle. Beim Modellwechsel mitten im Chat entfernt die App anbieterspezifische Zusatzfelder aus dem Verlauf und vergibt neue Tool-IDs, weil manche Anbieter fremde Felder ablehnen.
+Es lassen sich mehrere Schnittstellen eintragen (**⚙ → KI-Schnittstellen**). Jeder Chat merkt sich sein Modell samt Schnittstelle. Beim Modellwechsel mitten im Chat entfernt die App anbieterspezifische Zusatzfelder aus dem Verlauf und vergibt neue Tool-IDs, weil manche Anbieter fremde Felder ablehnen.
 
 Wichtig ist immer: Die **Base-URL endet vor** `/chat/completions`, meist auf `/v1`.
 
@@ -154,6 +157,8 @@ Bei jeder Anfrage wird dieser Text vorangestellt (Datum und Zeitzone aktuell):
 > - isst vegetarisch
 
 Die letzten Zeilen stammen aus der Liste `memory` und fehlen, wenn sie leer ist.
+
+Ist unter **⚙ → Persönlichkeit** ein Profil gewählt, steht vor dem Gedächtnis zusätzlich eine Zeile `Dein Tonfall (nur in Antworten, nicht in Einträgen oder Dateien): …`. Die Texte je Profil stehen in `Persona` in [Agent.kt](../app/src/main/java/app/planer/Agent.kt).
 
 Durch Wochentag, Datum und Zeitzone kann das Modell Angaben wie „morgen“ oder „nächsten Dienstag“ in konkrete Daten umrechnen.
 
@@ -248,9 +253,9 @@ Die App zeigt gefundene und gelesene Seiten selbst unter der Antwort an (`Chat.s
 
 Lädt die Seite, entfernt `<script>`- und `<style>`-Blöcke und HTML-Tags, fasst Leerraum zusammen und gibt höchstens **8000 Zeichen** Text zurück, davor eine Zeile `Webseite <url>:`. Die Zeichenkodierung nennt der Server, sonst gilt UTF-8. Seiten, die ihren Inhalt erst per JavaScript nachladen, liefern wenig oder nichts.
 
-Das Modell darf nur Adressen öffnen, die `web_search` geliefert hat (bis zum App-Neustart) oder die der Nutzer im Chat genannt hat. Sonst könnte eine präparierte Webseite es dazu bringen, Notizen in eine Adresse zu packen und so hinauszuschicken. Andere Adressen kommen mit `Fehler: Nur Adressen erlaubt …` zurück, das Modell kann dann zuerst suchen.
+Das Modell darf nur Adressen öffnen, die `web_search` in diesem Chat geliefert hat (auch nach einem App-Neustart) oder die der Nutzer im Chat genannt hat. Sonst könnte eine präparierte Webseite es dazu bringen, Notizen in eine Adresse zu packen und so hinauszuschicken. Andere Adressen kommen mit `Fehler: Nur Adressen erlaubt …` zurück, das Modell kann dann zuerst suchen.
 
-Adressen im lokalen Netz und auf dem Gerät selbst (z. B. `127.0.0.1`, `192.168.x.x`, `10.x.x.x`, `fd00::/8`) sind gesperrt, auch als Ziel einer Weiterleitung. Sonst könnte eine präparierte Webseite den Agenten dazu bringen, etwa die Router-Seite zu lesen und an den LLM-Anbieter zu schicken.
+Adressen im lokalen Netz und auf dem Gerät selbst (z. B. `127.0.0.1`, `192.168.x.x`, `10.x.x.x`, `100.64.0.0/10`, `fd00::/8`) sind gesperrt, auch als Ziel einer Weiterleitung. Sonst könnte eine präparierte Webseite den Agenten dazu bringen, etwa die Router-Seite zu lesen und an den LLM-Anbieter zu schicken.
 
 ### create_file
 
@@ -288,6 +293,8 @@ Alle Einträge sind JSON-Objekte. Neben den Pflichtfeldern dürfen beliebige wei
 | `tasks` | `title` | `due` (`yyyy-MM-dd`), `remind_at` (`yyyy-MM-ddTHH:mm`), `note`, `done` (bool) | `{"title":"Steuer","due":"2027-01-31","remind_at":"2027-01-30T18:00"}` |
 | `notes` | `title` oder `text` | das jeweils andere; `edited` (letzte Änderung) setzt die App | `{"title":"Ideen","text":"…"}` |
 | `memory` | `text` (höchstens 500 Zeichen) | – | `{"text":"isst vegetarisch"}` |
+
+Hat der Agent seit der letzten Nutzer-Nachricht `web_search` oder `fetch_url` benutzt, lehnt die App `add_item` und `update_item` für `memory` ab, damit eine präparierte Webseite dort nichts hinterlegt.
 
 ### Validierung
 
@@ -370,4 +377,4 @@ Ein Termin mit `remind_min` löst eine Benachrichtigung `remind_min` Minuten vor
 - **PDF:** reiner Text ohne Formatierung, Bilder oder Tabellen.
 - **Serien:** nur die fünf Wiederholungen oben, nicht z. B. „jeden ersten Montag im Monat“. Eine Änderung gilt für die ganze Serie. Aufgaben wiederholen sich nicht.
 - **Bilder:** eins pro Nachricht, max. 1024 px. Der Agent kann Bilder lesen, aber nicht erzeugen.
-- **Vertrauen:** Inhalte aus dem Web und aus Bildern landen ungefiltert beim Modell. Eine präparierte Webseite könnte das Modell zu ungewollten Aktionen verleiten (Prompt-Injection), etwa Einträge zu löschen oder etwas ins Gedächtnis zu schreiben, das dann in allen Chats gilt. Änderungen lassen sich im Chat rückgängig machen, das Gedächtnis steht unter **⋮ → Gedächtnis**. Über `fetch_url` kann sie Daten nicht hinausschicken (siehe [fetch_url](#fetch_url)). Der Agent hat keinen Zugriff außerhalb der App-Daten, der Dateien im Download-Ordner und des Internets.
+- **Vertrauen:** Inhalte aus dem Web und aus Bildern landen ungefiltert beim Modell. Eine präparierte Webseite könnte das Modell zu ungewollten Aktionen verleiten (Prompt-Injection), etwa Einträge zu löschen oder etwas ins Gedächtnis zu schreiben, das dann in allen Chats gilt. Änderungen lassen sich im Chat rückgängig machen, das Gedächtnis steht unter **⚙ → Gedächtnis**. Über `fetch_url` kann sie Daten nicht hinausschicken (siehe [fetch_url](#fetch_url)). Der Agent hat keinen Zugriff außerhalb der App-Daten, der Dateien im Download-Ordner und des Internets.

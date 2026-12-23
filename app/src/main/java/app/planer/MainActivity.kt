@@ -52,17 +52,14 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -83,6 +80,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import java.text.NumberFormat
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -134,6 +132,12 @@ fun App() {
     val snackbar = remember { SnackbarHostState() }
     val tabFont = with(LocalDensity.current) { 11.dp.toSp() } // wächst nicht mit der Schriftgröße: Sechs Namen passen sonst nicht nebeneinander
     val ctx = LocalContext.current
+    // Beim Diktieren bleibt der Bildschirm an: Sonst liefert Android der App nur noch Stille
+    val view = LocalView.current
+    if (Voice.recording) DisposableEffect(view) {
+        view.keepScreenOn = true
+        onDispose { view.keepScreenOn = false }
+    }
     LaunchedEffect(deleted) {
         val (text, changes) = deleted ?: return@LaunchedEffect
         val tapped = snackbar.showSnackbar(text, "Rückgängig", duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed
@@ -170,6 +174,52 @@ private fun Header(title: String, actions: @Composable RowScope.() -> Unit = {})
     }
 }
 
+/** ⚙ oben rechts auf jedem Tab: was für die ganze App gilt. */
+@Composable
+private fun SettingsMenu(onProvidersClosed: () -> Unit = {}) {
+    var open by remember { mutableStateOf(false) }
+    var providers by remember { mutableStateOf(false) }
+    var speech by remember { mutableStateOf(false) }
+    var memory by remember { mutableStateOf(false) }
+    var persona by remember { mutableStateOf(false) }
+    Box {
+        IconButton({ open = true }) { Icon(Icons.Default.Settings, "Einstellungen") }
+        DropdownMenu(open, { open = false }) {
+            DropdownMenuItem({ Text("KI-Schnittstellen") }, { open = false; providers = true })
+            DropdownMenuItem({ Text("Spracheingabe") }, { open = false; speech = true })
+            DropdownMenuItem({ Text("Gedächtnis") }, { open = false; memory = true })
+            DropdownMenuItem({ Text("Persönlichkeit") }, { open = false; persona = true })
+        }
+    }
+    if (providers) ProvidersDialog { providers = false; onProvidersClosed() }
+    if (speech) SpeechDialog { speech = false }
+    if (memory) MemoryDialog { memory = false }
+    if (persona) PersonaDialog { persona = false }
+}
+
+@Composable
+private fun PersonaDialog(onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Persönlichkeit") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("So redet die KI in allen Chats. Was sie tut und darf, bleibt gleich.")
+                Persona.entries.forEach { p -> RadioRow(p.title, p == Agent.persona) { Agent.choosePersona(ctx, p); onDismiss() } }
+            }
+        },
+        confirmButton = { TextButton(onDismiss) { Text("Abbrechen") } },
+    )
+}
+
+@Composable
+private fun RadioRow(text: String, selected: Boolean, onClick: () -> Unit) =
+    Row(Modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton, onClick = onClick).padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        RadioButton(selected, null)
+        Text(text, Modifier.padding(start = 12.dp))
+    }
+
 @Composable
 private fun DeleteButton(kind: String, id: Int) =
     IconButton({ delete("Gelöscht") { Store.remove(kind, id) } }) { Icon(Icons.Default.Delete, "Löschen") }
@@ -205,12 +255,13 @@ private fun ChatTab() {
     val chat = Agent.current ?: return
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+    val perChat = rememberSaveableStateHolder() // halb Getipptes und angehängtes Bild bleiben bei ihrem Chat
     BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
     ModalNavigationDrawer({
         ModalDrawerSheet {
             ChatList(chat) { it(); scope.launch { drawer.close() } }
         }
-    }, drawerState = drawer) { ChatView(chat) { scope.launch { drawer.open() } } }
+    }, drawerState = drawer) { perChat.SaveableStateProvider(chat.id) { ChatView(chat) { scope.launch { drawer.open() } } } }
 }
 
 /** [act] führt die Aktion aus und schließt die Liste. */
@@ -249,8 +300,7 @@ private fun ChatView(chat: Chat, onList: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var sizing by remember { mutableStateOf(false) }
-    var speech by remember { mutableStateOf(false) }
-    var memory by remember { mutableStateOf(false) }
+    var thinking by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     val list = remember(chat) { LazyListState(chat.history.lastIndex.coerceAtLeast(0)) }
     LaunchedEffect(chat, chat.history.size) { if (chat.history.isNotEmpty()) list.animateScrollToItem(chat.history.lastIndex) }
@@ -268,11 +318,11 @@ private fun ChatView(chat: Chat, onList: () -> Unit) {
                     DropdownMenuItem({ Text("Umbenennen") }, { menu = false; renaming = true }, enabled = idle)
                     DropdownMenuItem({ Text("Chat löschen") }, { menu = false; deleting = true }, enabled = idle)
                     DropdownMenuItem({ Text("Kontextfenster") }, { menu = false; sizing = true }, enabled = !chat.busy)
-                    DropdownMenuItem({ Text("Gedächtnis") }, { menu = false; memory = true })
-                    DropdownMenuItem({ Text("Spracheingabe") }, { menu = false; speech = true })
-                    DropdownMenuItem({ Text("KI-Schnittstellen") }, { menu = false; settings = true })
+                    DropdownMenuItem({ Text("Denkaufwand") }, { menu = false; thinking = true }, enabled = !chat.busy)
                 }
             }
+            // Nach dem Einrichten gleich das Modell wählen lassen
+            SettingsMenu { if (provider == null && Agent.providers.isNotEmpty()) picking = true }
         }
         AssistChip(
             pickModel, enabled = !chat.busy, modifier = Modifier.padding(horizontal = 12.dp),
@@ -282,7 +332,7 @@ private fun ChatView(chat: Chat, onList: () -> Unit) {
         LazyColumn(Modifier.weight(1f), state = list, contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             itemsIndexed(chat.history) { i, m ->
                 Column {
-                    Bubble(m)
+                    Bubble(m, chat::mayFetch)
                     Sources(remember(m, i) { chat.sources(i) })
                 }
             }
@@ -324,8 +374,7 @@ private fun ChatView(chat: Chat, onList: () -> Unit) {
     if (settings) ProvidersDialog { settings = false; if (provider == null && Agent.providers.isNotEmpty()) picking = true }
     if (picking) ModelDialog(chat) { picking = false }
     if (sizing) ContextDialog(chat) { sizing = false }
-    if (speech) SpeechDialog { speech = false }
-    if (memory) MemoryDialog { memory = false }
+    if (thinking) EffortDialog(chat) { thinking = false }
     if (renaming) NameDialog("Chat umbenennen", chat.title, { renaming = false }) { chat.title = it; chat.save(chat.updated) }
     if (deleting) ConfirmDelete("Chat löschen?", "„${chat.title.ifBlank { "Ohne Titel" }}“ wird gelöscht. Deine Listen, Termine und Notizen bleiben erhalten.", { deleting = false }) {
         if (!chat.busy) Agent.delete(chat)
@@ -333,7 +382,7 @@ private fun ChatView(chat: Chat, onList: () -> Unit) {
 }
 
 @Composable
-private fun Bubble(m: JSONObject) {
+private fun Bubble(m: JSONObject, trusted: (String) -> Boolean) {
     val ctx = LocalContext.current
     val linkColor = MaterialTheme.colorScheme.primary
     val content = m.opt("content") as? String // org.json liefert bei null sonst "null"
@@ -360,7 +409,7 @@ private fun Bubble(m: JSONObject) {
                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline,
                 )
             }
-            if (!content.isNullOrBlank()) Card { SelectionContainer { Text(remember(content, linkColor) { markdown(content, linkColor = linkColor) }, Modifier.padding(10.dp)) } }
+            if (!content.isNullOrBlank()) Card { SelectionContainer { Text(remember(content, linkColor) { markdown(content, linkColor = linkColor, trusted = trusted) }, Modifier.padding(10.dp)) } }
         }
         "tool" -> {
             val file = runCatching { JSONObject(content!!) }.getOrNull()?.takeIf { it.optString("uri").startsWith("content://") && it.has("saved") && it.has("mime") } ?: return // nur echte gespeicherte Dateien, keine Web-Links
@@ -465,11 +514,24 @@ private fun ContextDialog(chat: Chat, onDismiss: () -> Unit) {
                         if (chat.history.isNotEmpty()) chat.save(chat.updated)
                         onDismiss()
                     }
-                    Row(Modifier.fillMaxWidth().selectable(n == current, role = Role.RadioButton, onClick = pick).padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(n == current, null)
-                        Text(tokens(n), Modifier.padding(start = 12.dp))
-                    }
+                    RadioRow(tokens(n), n == current, pick)
                 }
+            }
+        },
+        confirmButton = { TextButton(onDismiss) { Text("Abbrechen") } },
+    )
+}
+
+@Composable
+private fun EffortDialog(chat: Chat, onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Denkaufwand") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("Wie lange die KI in diesem Chat nachdenkt. Mehr dauert länger und kostet mehr. Nicht jedes Modell kann das: Meldet der Anbieter einen Fehler, wähle Standard.")
+                Effort.entries.forEach { e -> RadioRow(e.title, e == chat.effort) { chat.chooseEffort(ctx, e); onDismiss() } }
             }
         },
         confirmButton = { TextButton(onDismiss) { Text("Abbrechen") } },
@@ -651,6 +713,7 @@ private fun GroupTab(
                     DropdownMenuItem({ Text("$noun löschen") }, { menu = false; deleting = true })
                 }
             }
+            SettingsMenu()
         }
         if (group == null && emptyText != null) {
             Text(emptyText, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -708,7 +771,7 @@ private fun ShoppingTab() {
             OutlinedTextField(qty, { qty = it }, Modifier.weight(3f).padding(start = 8.dp), placeholder = { Text("Menge", maxLines = 1, softWrap = false) }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = enter)
             IconButton(::add, enabled = name.isNotBlank()) { Icon(Icons.Default.Add, "Hinzufügen") }
         }
-        if (done.isNotEmpty()) TextButton({ delete(if (done.size == 1) "Ein Artikel gelöscht" else "${done.size} Artikel gelöscht") { done.forEach { Store.remove("shopping", it.getInt("id")) } } }, Modifier.padding(horizontal = 4.dp)) { Text("Erledigte löschen (${done.size})") }
+        if (done.isNotEmpty()) TextButton({ delete(if (done.size == 1) "Ein Artikel gelöscht" else "${done.size} Artikel gelöscht") { Store.removeAll("shopping", done.map { it.getInt("id") }) } }, Modifier.padding(horizontal = 4.dp)) { Text("Erledigte löschen (${done.size})") }
         LazyColumn {
             items(items, key = { it.getInt("id") }) { item ->
                 val checked = item.optBoolean("done")
@@ -759,9 +822,9 @@ private fun FitnessTab() {
     GroupTab(
         "Trainingspläne", "Plan", "plans", "fitness", "plan", "Neuer Trainingsplan", "Noch kein Trainingsplan.", { if (it == 1) "einer Übung" else "$it Übungen" },
     ) { plan, exercises ->
-        LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
             items(Store.DAYS, key = { it }) { day ->
-                DayCard(day, exercises.filter { it.getString("day") == day }, { editing = JSONObject().put("plan", plan).put("day", day) }) { editing = it }
+                DaySection(day,exercises.filter { it.getString("day") == day }, { editing = JSONObject().put("plan", plan).put("day", day) }) { editing = it }
             }
         }
         // Löscht der Agent den Plan währenddessen, gehört die Übung nirgends mehr hin: Dialog schließen
@@ -770,9 +833,9 @@ private fun FitnessTab() {
 }
 
 @Composable
-private fun DayCard(day: String, exercises: List<JSONObject>, onAdd: () -> Unit, onEdit: (JSONObject) -> Unit) {
+private fun DaySection(day: String, exercises: List<JSONObject>, onAdd: () -> Unit, onEdit: (JSONObject) -> Unit) {
     val name = DayOfWeek.of(Store.DAYS.indexOf(day) + 1).getDisplayName(TextStyle.FULL, Locale.GERMAN)
-    Card(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
+    Column {
         Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
             if (exercises.isEmpty()) Text("Ruhetag", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -787,13 +850,12 @@ private fun DayCard(day: String, exercises: List<JSONObject>, onAdd: () -> Unit,
                 reps.isNotEmpty() -> "$reps Wdh."
                 else -> ""
             }
-            val detail = (amount + (e.optDouble("weight").takeIf { !it.isNaN() }?.let { " @ $it kg" } ?: "")).trim()
+            val detail = (amount + (e.optDouble("weight").takeIf { !it.isNaN() }?.let { " @ ${kgText(it)} kg" } ?: "")).trim()
             ListItem(
                 headlineContent = { Text(e.getString("exercise")) },
                 supportingContent = textOrNull(detail),
                 trailingContent = { DeleteButton("fitness", e.getInt("id")) },
                 modifier = Modifier.clickable(onClickLabel = "Bearbeiten") { onEdit(e) },
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             )
         }
     }
@@ -801,6 +863,9 @@ private fun DayCard(day: String, exercises: List<JSONObject>, onAdd: () -> Unit,
 
 /** Ganzzahl-Feld als Text, leer wenn nicht gesetzt. */
 private fun intText(e: JSONObject, key: String) = (e.opt(key) as? Number)?.toInt()?.toString() ?: e.optString(key)
+
+/** Gewicht auf Deutsch: 60, 62,5. Ohne Tausenderpunkt, den das Eingabefeld nicht lesen könnte. */
+private fun kgText(kg: Double): String = NumberFormat.getInstance(Locale.GERMAN).apply { isGroupingUsed = false }.format(kg)
 
 /** Neues Element anlegen oder bestehendes (hat id) ändern; JSONObject.NULL entfernt ein Feld. */
 private fun upsert(kind: String, item: JSONObject, fields: JSONObject): JSONObject {
@@ -816,7 +881,7 @@ private fun FitnessDialog(item: JSONObject, onDismiss: () -> Unit) {
     var day by remember { mutableStateOf(item.optString("day").ifBlank { Store.DAYS[0] }) }
     var sets by remember { mutableStateOf(if (item.has("id")) intText(item, "sets") else "3") }
     var reps by remember { mutableStateOf(if (item.has("id")) intText(item, "reps") else "10") }
-    var weight by remember { mutableStateOf(item.optDouble("weight").takeIf { !it.isNaN() }?.toString().orEmpty()) }
+    var weight by remember { mutableStateOf(item.optDouble("weight").takeIf { !it.isNaN() }?.let(::kgText).orEmpty()) }
     val kg = weight.replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() }
     val setsOk = sets.isBlank() || sets.toIntOrNull() != null
     val repsOk = reps.isBlank() || reps.toIntOrNull() != null
@@ -889,6 +954,7 @@ private fun TodayTab(open: (Int) -> Unit) {
     Column {
         Header(today.format(DateTimeFormatter.ofPattern("EEEE, d. MMMM", Locale.GERMAN))) {
             IconButton({ task = JSONObject() }) { Icon(Icons.Default.Add, "Aufgabe hinzufügen") }
+            SettingsMenu()
         }
         MutedHint()
         LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
@@ -905,7 +971,7 @@ private fun TodayTab(open: (Int) -> Unit) {
                 item {
                     Row(Modifier.padding(horizontal = 4.dp)) {
                         TextButton({ showDone = !showDone }) { Text(if (showDone) "Erledigte ausblenden" else "Erledigte zeigen (${done.size})") }
-                        if (showDone) TextButton({ delete("Erledigte gelöscht") { done.forEach { Store.remove("tasks", it.getInt("id")) } } }) { Text("Erledigte löschen") }
+                        if (showDone) TextButton({ delete("Erledigte gelöscht") { Store.removeAll("tasks", done.map { it.getInt("id") }) } }) { Text("Erledigte löschen") }
                     }
                 }
                 if (showDone) items(done, key = { "t${it.getInt("id")}" }) { TaskRow(it) { task = it } }
@@ -1007,6 +1073,10 @@ private fun CalendarTab() {
     val offset = month.atDay(1).dayOfWeek.value - 1 // Montag = 0
 
     Column {
+        Header("Kalender") {
+            IconButton({ editing = JSONObject().put("start", "${day}T09:00").put("remind_min", 15) }) { Icon(Icons.Default.Add, "Termin hinzufügen") }
+            SettingsMenu()
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton({ month = month.minusMonths(1) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Voriger Monat") }
             Text(month.format(DateTimeFormatter.ofPattern("LLLL yyyy", Locale.GERMAN)), Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium)
@@ -1035,12 +1105,12 @@ private fun CalendarTab() {
             }
         }
         HorizontalDivider(Modifier.padding(top = 4.dp))
-        Header(day.format(DateTimeFormatter.ofPattern("EEEE, d. MMMM", Locale.GERMAN))) {
-            IconButton({ editing = JSONObject().put("start", "${day}T09:00").put("remind_min", 15) }) { Icon(Icons.Default.Add, "Termin hinzufügen") }
-        }
+        Section(day.format(DateTimeFormatter.ofPattern("EEEE, d. MMMM", Locale.GERMAN)))
         MutedHint()
+        val dayEvents = agenda(events, day, day)
+        if (dayEvents.isEmpty()) Hint("Keine Termine.")
         LazyColumn {
-            items(agenda(events, day, day), key = { it.second.getInt("id") }) { (at, e) -> EventRow(at, e) { editing = e } }
+            items(dayEvents, key = { it.second.getInt("id") }) { (at, e) -> EventRow(at, e) { editing = e } }
         }
     }
     editing?.let { EventDialog(it) { editing = null } }
@@ -1205,35 +1275,12 @@ private fun noteGroup(n: JSONObject): String {
 
 private fun editedLabel(n: JSONObject): String? = editedAt(n)?.let(::dayLabel)
 
-/** Sanfter Verlauf mit Wellen am unteren Rand, in den Farben des Themes. */
-@Composable
-private fun Modifier.notesBackdrop(): Modifier {
-    val c = MaterialTheme.colorScheme
-    return drawBehind {
-        drawRect(Brush.verticalGradient(listOf(c.surface, lerp(c.surface, c.primaryContainer, 0.6f))))
-        fun wave(top: Float, swing: Float, color: Color) = drawPath(
-            Path().apply {
-                val (w, h) = size
-                moveTo(0f, h * top)
-                cubicTo(w * 0.3f, h * (top - swing), w * 0.6f, h * (top + swing), w, h * (top - swing / 2))
-                lineTo(w, h)
-                lineTo(0f, h)
-                close()
-            },
-            color,
-        )
-        wave(0.62f, 0.12f, c.primary.copy(alpha = 0.10f))
-        wave(0.74f, -0.10f, c.tertiary.copy(alpha = 0.14f))
-        wave(0.86f, 0.07f, c.primary.copy(alpha = 0.18f))
-    }
-}
-
 @Composable
 private fun NotesTab() {
     var editing by remember { mutableStateOf<JSONObject?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
     val grid = rememberLazyStaggeredGridState() // hier, damit die Scrollposition den Editor überlebt
-    Box(Modifier.fillMaxSize().notesBackdrop()) {
+    Box(Modifier.fillMaxSize()) {
         editing?.let { NoteEditor(it) { editing = null } } ?: NoteGrid(grid, query, { query = it }) { editing = it }
     }
 }
@@ -1245,7 +1292,10 @@ private fun NoteGrid(state: LazyStaggeredGridState, query: String, onQuery: (Str
     val words = query.lowercase().split(' ').filter { it.isNotEmpty() }
     val groups = all.filter { n -> "${n.optString("title")}\n${n.optString("text")}".lowercase().let { t -> words.all { it in t } } }.sortedWith(compareBy({ it.optString("edited") }, { it.getInt("id") })).reversed().groupBy(::noteGroup)
     Column {
-        Header("Notizen") { IconButton({ onOpen(JSONObject()) }) { Icon(Icons.Default.Add, "Notiz hinzufügen") } }
+        Header("Notizen") {
+            IconButton({ onOpen(JSONObject()) }) { Icon(Icons.Default.Add, "Notiz hinzufügen") }
+            SettingsMenu()
+        }
         if (all.isNotEmpty() || query.isNotEmpty()) OutlinedTextField(
             query, onQuery, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), placeholder = { Text("Notizen durchsuchen") }, singleLine = true,
             leadingIcon = { Icon(Icons.Default.Search, null) },

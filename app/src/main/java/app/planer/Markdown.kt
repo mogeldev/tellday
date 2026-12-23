@@ -20,9 +20,10 @@ private val BULLET = Regex("""^(\s*)[-*+]\s+(.*)""")
 
 /**
  * Kleiner Markdown-Renderer für LLM-Antworten: Überschriften, Listen, **fett**, *kursiv*, `code`, Codeblöcke, [Links](url) und nackte Adressen.
+ * Bei [Links](url), deren Adresse nicht [trusted] ist, steht die Adresse dahinter: Sie könnte Daten mitschicken.
  * shortcut: keine Tabellen, Zitate oder verschachtelte Formatierung; bei Bedarf auf eine Markdown-Bibliothek umstellen
  */
-fun markdown(src: String, codeBg: Color = Color(0x22888888), linkColor: Color = Color.Unspecified): AnnotatedString = buildAnnotatedString {
+fun markdown(src: String, codeBg: Color = Color(0x22888888), linkColor: Color = Color.Unspecified, trusted: (String) -> Boolean = { true }): AnnotatedString = buildAnnotatedString {
     val link = TextLinkStyles(SpanStyle(linkColor, textDecoration = TextDecoration.Underline))
     val code = SpanStyle(fontFamily = FontFamily.Monospace, background = codeBg)
     var inFence = false
@@ -35,14 +36,14 @@ fun markdown(src: String, codeBg: Color = Color(0x22888888), linkColor: Color = 
         val b = BULLET.find(line)
         when {
             inFence -> withStyle(code) { append(line) }
-            h != null -> withStyle(SpanStyle(fontWeight = FontWeight.Bold, fontSize = (22 - 2 * h.groupValues[1].length).sp)) { inline(h.groupValues[2], code, link) }
-            b != null -> { append(b.groupValues[1] + "• "); inline(b.groupValues[2], code, link) }
-            else -> inline(line, code, link)
+            h != null -> withStyle(SpanStyle(fontWeight = FontWeight.Bold, fontSize = (22 - 2 * h.groupValues[1].length).sp)) { inline(h.groupValues[2], code, link, trusted) }
+            b != null -> { append(b.groupValues[1] + "• "); inline(b.groupValues[2], code, link, trusted) }
+            else -> inline(line, code, link, trusted)
         }
     }
 }
 
-private fun AnnotatedString.Builder.inline(s: String, code: SpanStyle, link: TextLinkStyles) {
+private fun AnnotatedString.Builder.inline(s: String, code: SpanStyle, link: TextLinkStyles, trusted: (String) -> Boolean) {
     var last = 0
     for (m in INLINE.findAll(s)) {
         append(s.substring(last, m.range.first))
@@ -51,7 +52,10 @@ private fun AnnotatedString.Builder.inline(s: String, code: SpanStyle, link: Tex
             g[1].isNotEmpty() -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(g[1]) }
             g[2].isNotEmpty() -> withStyle(code) { append(g[2]) }
             g[3].isNotEmpty() -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(g[3]) }
-            g[4].isNotEmpty() -> withLink(LinkAnnotation.Url(g[5], link)) { append(g[4].replace("**", "")) }
+            g[4].isNotEmpty() -> withLink(LinkAnnotation.Url(g[5], link)) {
+                val label = g[4].replace("**", "")
+                append(if (label == g[5] || trusted(g[5])) label else "$label (${g[5]})")
+            }
             else -> withLink(LinkAnnotation.Url(g[6], link)) { append(g[6]) }
         }
         last = m.range.last + 1

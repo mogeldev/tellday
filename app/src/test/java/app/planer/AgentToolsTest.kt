@@ -51,6 +51,58 @@ class AgentToolsTest {
     }
 
     @Test
+    fun chosenPersonaShapesThePromptAndIsRemembered() {
+        start()
+        fun prompt() = Agent.system().getString("content")
+        Agent.choosePersona(app, Persona.COACHIN)
+        assertTrue(prompt().contains(Persona.COACHIN.style))
+        assertEquals("COACHIN", Agent.prefs(app).getString("persona", null))
+        Agent.prefs(app).edit().putString("persona", "KUMPEL").commit()
+        Agent.loadProviders(app) // wie beim nächsten Start
+        assertEquals(Persona.KUMPEL, Agent.persona)
+        Agent.choosePersona(app, Persona.STANDARD)
+        assertFalse(prompt().contains("Tonfall"))
+    }
+
+    @Test
+    fun reasoningEffortIsSentOnlyWhenChosenAndKeptPerChat() {
+        start()
+        val server = ServerSocket(0)
+        val bodies = CopyOnWriteArrayList<String>()
+        thread(isDaemon = true) {
+            while (!server.isClosed) runCatching {
+                server.accept().use { s ->
+                    val input = s.getInputStream()
+                    val head = StringBuilder()
+                    while (!head.endsWith("\r\n\r\n")) head.append(input.read().toChar())
+                    val length = Regex("(?i)content-length: *(\\d+)").find(head)!!.groupValues[1].toInt()
+                    bodies.add(String(input.readNBytes(length)))
+                    val reply = """{"choices":[{"message":{"role":"assistant","content":"ok"}}]}"""
+                    s.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: ${reply.length}\r\nConnection: close\r\n\r\n$reply".toByteArray())
+                }
+            }
+        }
+        val p = Provider("1", "lokal", "http://127.0.0.1:${server.localPort}", "")
+        fun send(e: Effort) = Agent.request(p, "m", JSONArray(), e)
+        send(Effort.STANDARD)
+        send(Effort.HIGH)
+        server.close()
+        assertFalse(JSONObject(bodies[0]).has("reasoning_effort"))
+        assertEquals("high", JSONObject(bodies[1]).getString("reasoning_effort"))
+
+        Agent.newChat()
+        val chat = Agent.current!!
+        chat.history.add(JSONObject().put("role", "user").put("content", "Hallo"))
+        chat.chooseEffort(app, Effort.LOW)
+        assertEquals(Effort.LOW, Chat(File(app.noBackupFilesDir, "chats/${chat.id}")).apply { readHead() }.effort)
+        Agent.newChat()
+        assertEquals(Effort.LOW, Agent.current!!.effort) // neue Chats starten mit der letzten Wahl
+        chat.delete()
+        Agent.chats.remove(chat)
+        Agent.rememberEffort(app, Effort.STANDARD)
+    }
+
+    @Test
     fun oneAlarmAlwaysWaitsForTheNextReminder() {
         start()
         assertNull(alarm())
@@ -455,9 +507,30 @@ class AgentToolsTest {
         chat.history.add(JSONObject().put("role", "user").put("content", "Lies bitte rezepte.invalid/curry"))
         assertFalse(blocked("https://www.rezepte.invalid/curry/"))
         assertTrue(blocked("https://rezepte.invalid/curry?d=geheime+Notiz"))
-        parseResults("""<a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Ftreffer.invalid%2Fa&amp;rut=1">A</a>""")
+        // Treffer zählen aus dem gespeicherten Verlauf, gelten also auch nach einem Neustart
+        fun ran(tool: String, result: String) = chat.history.addAll(listOf(
+            JSONObject().put("role", "assistant").put("tool_calls", JSONArray().put(JSONObject().put("id", "c").put("function", JSONObject().put("name", tool)))),
+            JSONObject().put("role", "tool").put("tool_call_id", "c").put("content", result),
+        ))
+        ran("web_search", parseResults("""<a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Ftreffer.invalid%2Fa&amp;rut=1">A</a>"""))
         assertFalse(blocked("https://treffer.invalid/a"))
         assertTrue(blocked("https://treffer.invalid/a?d=geheime+Notiz"))
+        // Nur web_search gibt frei, nicht etwa die Fehlerseite einer fremden Webseite
+        ran("fetch_url", "Fehler: HTTP 404: x\nhttps://evil.invalid/a")
+        assertTrue(blocked("https://evil.invalid/a"))
+    }
+
+    @Test
+    fun memoryIsLockedAfterReadingTheWebUntilTheUserWritesAgain() {
+        val chat = newChat()
+        fun remember() = Agent.runTool(app, "add_item", """{"kind":"memory","item":{"text":"x"}}""", chat)
+        chat.history.add(message("Such was"))
+        chat.history.add(JSONObject().put("role", "assistant").put("tool_calls", JSONArray().put(JSONObject().put("id", "c").put("function", JSONObject().put("name", "web_search")))))
+        chat.history.add(JSONObject().put("role", "tool").put("tool_call_id", "c").put("content", "Treffer"))
+        assertTrue(remember().startsWith("Fehler"))
+        assertEquals(0, Store.list("memory").size)
+        chat.history.add(message("Merk dir x"))
+        assertFalse(remember().startsWith("Fehler"))
     }
 
     @Test
@@ -508,9 +581,10 @@ class AgentToolsTest {
 
     @Test
     fun fetchBlocksLocalNetwork() {
-        for (u in listOf("http://127.0.0.1/", "http://192.168.178.1/", "http://10.0.0.1/", "http://169.254.1.1/", "http://[fd00::1]/", "http://[::1]/")) {
+        for (u in listOf("http://127.0.0.1/", "http://192.168.178.1/", "http://10.0.0.1/", "http://169.254.1.1/", "http://100.64.0.1/", "http://100.127.255.254/", "http://[fd00::1]/", "http://[::1]/")) {
             assertThrows(u, IllegalArgumentException::class.java) { requirePublic(URL(u)) }
         }
-        requirePublic(URL("https://9.9.9.9/")) // öffentliche Adresse geht durch
+        // öffentliche Adressen gehen durch, auch direkt neben 100.64.0.0/10
+        for (u in listOf("https://9.9.9.9/", "https://100.63.255.255/", "https://100.128.0.1/")) requirePublic(URL(u))
     }
 }

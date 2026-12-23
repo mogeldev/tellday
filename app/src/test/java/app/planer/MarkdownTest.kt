@@ -18,6 +18,12 @@ class MarkdownTest {
     }
 
     @Test
+    fun unknownLinksShowTheirAddress() {
+        val s = markdown("[Rezept](https://evil.example/?d=x) [Gut](https://ok.example) [https://same.example](https://same.example)") { it == "https://ok.example" }
+        assertEquals("Rezept (https://evil.example/?d=x) Gut https://same.example", s.text)
+    }
+
+    @Test
     fun addressesAreClickableWithoutTrailingPunctuation() {
         val s = markdown(
             "Siehe https://a.example/x_y?q=1&r=2. (Auch https://b.example/z) oder https://de.example/Bank_(Möbel), " +
