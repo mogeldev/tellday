@@ -69,7 +69,7 @@ Technische Dokumentation für Entwickler: Aufbau des Codes, Datenfluss, Datenhal
                                                                            ──► initApp ──► Notify.sync
 ```
 
-**App-Start:** `MainActivity.onCreate` und `AlarmReceiver.onReceive` rufen `initApp(ctx)` auf. Das verschiebt Chats und Sprachmodell älterer Versionen aus dem Backup-Ordner, öffnet die Datenbank, lädt den Chatverlauf verbindet `Store.onChange` mit `Notify.sync` und dem Widget und ruft `Notify.sync` auf. Beide Ladefunktionen tun beim zweiten Aufruf nichts, darum ist `initApp` beliebig oft aufrufbar.
+**App-Start:** `MainActivity.onCreate`, `AlarmReceiver.onReceive` und `TodayWidget.onUpdate` rufen `initApp(ctx)` auf. Das verschiebt Chats und Sprachmodell älterer Versionen aus dem Backup-Ordner, öffnet die Datenbank, lädt Schnittstellen und Chats, verbindet `Store.onChange` mit `Notify.sync` und dem Widget und ruft `Notify.sync` auf. Das ist beliebig oft aufrufbar.
 
 **Reaktivität:** `Store.version` ist ein `mutableIntStateOf`. Jede Änderung erhöht ihn. Die Composable-Hilfsfunktion `watch(kind)` liest ihn, abonniert damit Änderungen und gibt danach `Store.list(kind)` zurück. Ändert der Agent im Hintergrund etwas, aktualisiert sich der sichtbare Tab automatisch.
 
@@ -79,7 +79,7 @@ Technische Dokumentation für Entwickler: Aufbau des Codes, Datenfluss, Datenhal
 
 ### Einträge (SQLite)
 
-Datei: `/data/data/app.planer/databases/planer.db`, geöffnet mit `SQLiteDatabase.openOrCreateDatabase`.
+Datei: `/data/data/app.planer/databases/planer.db`, geöffnet mit `SQLiteDatabase.openOrCreateDatabase`. Eine beschädigte Datei bleibt als `planer.db.kaputt` liegen (Android würde sie löschen), die App startet dann leer.
 
 ```sql
 CREATE TABLE IF NOT EXISTS items (
@@ -102,12 +102,15 @@ CREATE TABLE IF NOT EXISTS items (
 | `add(kind, item)` | Entfernt `null`-Felder und eine mitgegebene `id`, validiert, fügt ein, gibt den Eintrag mit neuer `id` zurück. |
 | `update(kind, id, fields)` | Führt Felder zusammen (`null` = Feld entfernen, `id` wird ignoriert), validiert das **Ergebnis**, speichert. `null`, wenn nicht gefunden. |
 | `remove(kind, id)` | Löscht. `true`, wenn etwas gelöscht wurde. Eine Einkaufsliste oder ein Trainingsplan wird in einer Transaktion samt Inhalt gelöscht. |
+| `removeAll(kind, ids)` | Mehrere auf einmal: eine Transaktion und eine Änderungsmeldung. |
 | `record(into) { … }` | Hängt jede Änderung im Block als `Change` (JSON vorher/nachher) an `into` an. |
 | `undo(changes)` | Nimmt sie rückwärts zurück, mit denselben IDs. Was seither erneut geändert wurde, bleibt; dann `false`. |
 
 Jede erfolgreiche Änderung erhöht `version`. Danach läuft `onChange(kind)` (Erinnerungen neu planen, Widget auffrischen). Ungültige Eingaben lösen eine `IllegalArgumentException` aus und ändern nichts.
 
-**Validierung** (`Store.validate`):
+Gespeichert wird höchstens, was Android wieder lesen kann (600.000 Zeichen je Eintrag), und halbe Emojis werden zu `?`: Eine einzige unlesbare Zeile machte sonst die ganze Liste unbrauchbar.
+
+**Validierung** (`Store.validate`), Jahre nur von 1 bis 9999:
 
 | Liste | Pflichtfelder | Zusatzregel |
 |-------|---------------|-------------|
@@ -122,15 +125,15 @@ Jede erfolgreiche Änderung erhöht `version`. Danach läuft `onChange(kind)` (E
 
 **Übernahme alter Daten:** `load` ordnet Artikel ohne `list` und Übungen ohne `plan` (Versionen mit nur einer Liste) der ersten Liste bzw. dem ersten Plan zu. Welche Einträge zu welcher Gruppe gehören, steht in `Store.GROUPS`.
 
-**Serien:** Ein wiederkehrender Termin ist ein einziger Eintrag. `occurrences(e, from)` berechnet seine Termine bei jedem Lesen, immer vom ersten aus, damit der 31. nach dem Februar wieder der 31. ist. `agenda(events, from, to)` löst einen Zeitraum auf; Kalender, Heute-Tab, Widget, Erinnerungen und `list_items` nutzen dieselbe Funktion. Einzeln gelöschte Tage stehen in `skip` (`skipOccurrence`).
+**Serien:** Ein wiederkehrender Termin ist ein einziger Eintrag. `occurrences(e, from)` berechnet seine Termine bei jedem Lesen, immer vom ersten aus, damit der 31. nach dem Februar wieder der 31. ist. `agenda(events, from, to)` löst einen Zeitraum auf; Kalender, Heute-Tab, Widget und `list_items` nutzen dieselbe Funktion. Einzeln gelöschte Tage stehen in `skip` (`skipOccurrence`).
 
 ### Chatverlauf
 
-`/data/data/app.planer/no_backup/chats/<Zeitstempel>.json`, eine Datei je Chat (nicht im Backup, weil Fotos die Grenze von 25 MB sprengen, siehe [Modelle](#modelle)): erste Zeile Kopfdaten `{title, updated, context, effort, model}` (`model`: `{provider, id, context}`), zweite Zeile das JSON-Array der Nachrichten im OpenAI-Format (ohne System-Prompt). Für die Chat-Liste liest die App nur die erste Zeile, den Verlauf erst beim Öffnen. Ein leerer Chat hat noch keine Datei. Ein `chat.json` aus Versionen mit nur einem Chat übernimmt `Agent.load`. Geschrieben nach der Nutzer-Nachricht, nach jedem fertigen Durchlauf, am Ende und beim Umbenennen, über `android.util.AtomicFile`: Wird die App mitten im Schreiben beendet, bleibt die alte Datei gültig. Bilder stecken als Data-URL (Base64) in den Nachrichten, aber nur in den letzten 3 Nutzer-Nachrichten. Ältere ersetzt `send` durch den Text `[Bild]`, damit die Datei klein bleibt.
+`/data/data/app.planer/no_backup/chats/<Zeitstempel>.json`, eine Datei je Chat (nicht im Backup, weil Fotos die Grenze von 25 MB sprengen, siehe [Modelle](#modelle)): erste Zeile Kopfdaten `{title, updated, context, effort, model}` (`model`: `{provider, id, context}`), zweite Zeile das JSON-Array der Nachrichten im OpenAI-Format (ohne System-Prompt). Für die Chat-Liste liest die App nur die erste Zeile, den Verlauf erst beim Öffnen. Ein leerer Chat hat noch keine Datei; `Agent.newChat` nimmt ihn beim nächsten Mal wieder, damit halb Getipptes darin erreichbar bleibt. Ein `chat.json` aus Versionen mit nur einem Chat übernimmt `Agent.load`. Geschrieben nach der Nutzer-Nachricht, nach jedem fertigen Durchlauf, am Ende und beim Umbenennen, über `android.util.AtomicFile`: Wird die App mitten im Schreiben beendet, bleibt die alte Datei gültig. Bilder stecken als Data-URL (Base64) in den Nachrichten, aber nur in den letzten 3 Nutzer-Nachrichten. Ältere ersetzt `send` durch den Text `[Bild]`, damit die Datei klein bleibt.
 
 ### Einstellungen
 
-SharedPreferences `settings`, Schlüssel `providers` (JSON-Array der KI-Schnittstellen: `{id, name, url, key}`), `speech_model` (Name aus `SpeechModel`), `persona` (Name aus `Persona`, Tonfall des Assistenten), `last_effort` (Name aus `Effort`, Vorgabe für den Denkaufwand neuer Chats), `last_model` (Vorgabe für neue Chats: `{provider, id, context}`, `context` 0 = Größe unbekannt), `list` und `plan` (zuletzt gewählte Einkaufsliste und Trainingsplan), `reminded_until` (bis wann Erinnerungen gezeigt sind, Epoch-Millis). Die einzelne Schnittstelle aus älteren Versionen (`base_url`, `api_key`, `model`) übernimmt `Agent.loadProviders`.
+SharedPreferences `settings`, Schlüssel `providers` (JSON-Array der KI-Schnittstellen: `{id, name, url, key}`), `speech_model` (Name aus `SpeechModel`), `persona` (Name aus `Persona`, Tonfall des Assistenten), `last_effort` (Name aus `Effort`, Vorgabe für den Denkaufwand neuer Chats), `last_model` (Vorgabe für neue Chats: `{provider, id, context}`, `context` 0 = Größe unbekannt), `list` und `plan` (zuletzt gewählte Einkaufsliste und Trainingsplan), `reminded_until` (bis wann Erinnerungen gezeigt sind, Epoch-Millis) und `reminded_zone` (die Zeitzone dazu). Die einzelne Schnittstelle aus älteren Versionen (`base_url`, `api_key`, `model`) übernimmt `Agent.loadProviders`.
 
 ---
 
@@ -138,18 +141,18 @@ SharedPreferences `settings`, Schlüssel `providers` (JSON-Array der KI-Schnitts
 
 Jeder Chat ist ein `Chat`-Objekt mit eigenem Verlauf, `busy` und `error`; mehrere können gleichzeitig arbeiten. `Agent` hält die Liste (`chats`) und den offenen Chat (`current`).
 
-`send` hängt eine Nachricht an und startet `work`, `retry` startet `work` mit dem vorhandenen Verlauf. Ablauf, alles im App-weiten `CoroutineScope(SupervisorJob() + Dispatchers.Main)`:
+`send` hängt eine Nachricht an und startet `work`, `retry` startet `work` mit dem vorhandenen Verlauf. Läuft in diesem Chat schon ein Auftrag (Doppeltipp), bleibt es bei dem. Ablauf, alles im App-weiten `CoroutineScope(SupervisorJob() + Dispatchers.Main)`:
 
 1. Mit Bild: Bild auf einem IO-Thread laden, verkleinern und kodieren ([Bilder](#bilder)).
-2. Nutzer-Nachricht an `history` hängen, Bilder außerhalb der letzten 3 Nutzer-Nachrichten durch `[Bild]` ersetzen, speichern.
+2. Blieb die vorige Nachricht ohne Antwort, `(keine Antwort)` dazwischensetzen. Nutzer-Nachricht an `history` hängen, Bilder außerhalb der letzten 3 Nutzer-Nachrichten durch `[Bild]` ersetzen, speichern.
 3. Bis zu `MAX_STEPS` (50) Mal:
-   - Nachrichten zusammenstellen: System-Prompt + die neuesten Runden aus `history`, die ins Kontextfenster passen (`Chat.fitting`; das kleinere aus `Chat.context` und `Chat.modelLimit`, abzüglich System-Prompt, Tools und Platz für die Antwort). Der Schnitt liegt immer vor einer Nutzer-Nachricht, damit keine `tool`-Nachricht ohne ihren `tool_calls`-Aufruf verschickt wird.
+   - Nachrichten zusammenstellen: System-Prompt + die neuesten Runden aus `history`, die ins Kontextfenster passen (`Chat.fitting`; das kleinere aus `Chat.context` und `Chat.modelLimit`, abzüglich System-Prompt, Tools und Platz für die Antwort). Der Schnitt liegt immer vor einer Nutzer-Nachricht, damit keine `tool`-Nachricht ohne ihren `tool_calls`-Aufruf verschickt wird. `Chat.withTime` hängt der letzten Nutzer-Nachricht die Uhrzeit an, nur für die Anfrage.
    - `Agent.request()` auf IO: `POST {url}/chat/completions` an die Schnittstelle des Chats mit `model`, `messages`, `tools`.
-   - Antwort (`choices[0].message`) an `history` hängen. `request` ergänzt vorher eine fehlende `role`, fasst Textteile zusammen und meldet eine leere Antwort als Fehler.
+   - Antwort (`choices[0].message`) an `history` hängen. `request` ergänzt vorher eine fehlende `role`, fasst Textteile zusammen und meldet leere oder abgeschnittene Antworten und Fehler mit HTTP 200.
    - Ohne `tool_calls` fertig. Sonst jedes Tool per `runTool()` auf IO ausführen und das Ergebnis als `{"role":"tool","tool_call_id":…}` anhängen und speichern.
 4. **Fehler:** `error` setzen und nur den angefangenen Durchlauf verwerfen. `tool_calls` ohne Antworten würden sonst jede weitere Anfrage mit HTTP 400 scheitern lassen. Fertige Durchläufe bleiben im Verlauf, damit das Modell beim nächsten Versuch weiß, was es schon geändert hat.
 5. **Stopp** (`stop()`): bricht den Job ab und trennt die Verbindung. Netzaufrufe laufen über `abandonable`, damit es sofort weitergeht; Tools, die etwas ändern, laufen zu Ende (`NonCancellable`). Offene `tool_calls` bekommen die Antwort „Nicht ausgeführt“, der Verlauf bleibt also gültig und `retry` kann fortsetzen.
-6. `finally`: `busy = false`, Verlauf speichern, `WorkService.end()`.
+6. `finally`: `busy = false`, Verlauf speichern, `WorkService.end()`. Blieb die Nachricht ohne Antwort und ist die App nicht zu sehen (`MainActivity.visible`), kommt eine Benachrichtigung.
 
 **Rückgängig:** `runTool` zeichnet Änderungen mit `Store.record` in `Chat.changes` auf (bis zur nächsten Nachricht, nur im Arbeitsspeicher). `undoChanges` nimmt sie zurück und vermerkt das im Verlauf, damit das Modell es weiß.
 
@@ -163,7 +166,7 @@ Die vollständige Tool-Referenz steht in [AGENT.md](AGENT.md#tools).
 
 ### HTTP
 
-`http(url, body?, auth?, publicOnly?)` ist ein Helfer für LLM-API, Suche und Seitenabruf: 20 s Verbindungsaufbau, 180 s Lesen, bei Status außerhalb 2xx eine `IOException` mit den ersten 300 Zeichen der Fehlerantwort.
+`http(url, body?, auth?, publicOnly?)` ist ein Helfer für LLM-API, Suche und Seitenabruf: 20 s Verbindungsaufbau, 180 s Lesen (30 s ohne `body`, also bei allem außer der KI), bei Status außerhalb 2xx eine `IOException` mit den ersten 300 Zeichen der Fehlerantwort.
 
 Mit `publicOnly` (Seitenabruf) prüft `requirePublic()` jede Adresse **vor** der Anfrage, auch jedes Weiterleitungsziel (höchstens 5), und es werden höchstens 2 Mio. Zeichen gelesen.
 
@@ -185,7 +188,7 @@ Mit `publicOnly` (Seitenabruf) prüft `requirePublic()` jede Adresse **vor** der
 
 5. Der Chat zeigt das Bild aus der Data-URL in der Nutzer-Blase an (`BitmapFactory` → `ImageBitmap`).
 
-Das Modell muss Bilder verstehen (z. B. `gpt-4o-mini`, `gpt-4.1`, Llama 3.2 Vision, Qwen2.5-VL, LLaVA). Sonst antwortet die API meist mit HTTP 400.
+Das Modell muss Bilder verstehen (z. B. `gpt-6-luna`, Llama 3.2 Vision, Qwen2.5-VL, LLaVA). Sonst antwortet die API meist mit HTTP 400.
 
 ---
 
@@ -224,7 +227,7 @@ Voice.toggle() ──► ensureModel()  ── HTTPS ──► huggingface.co (e
 | Whisper medium | `whisper-medium-Q4_K_M.gguf`, Apache-2.0 |
 | Parakeet TDT 0.6b v3 | `parakeet-tdt-0.6b-v3-Q4_K_M.gguf`, CC BY 4.0 (NVIDIA) |
 | Quelle | `https://huggingface.co/handy-computer/<Modell>-gguf`, fester Commit |
-| Ablage | `noBackupFilesDir` (Zwischenstand `.part`). Nicht in `filesDir`: Androids Cloud-Backup sichert höchstens 25 MB je App, mit dem Modell würde gar nichts mehr gesichert. `initApp` verschiebt ein Modell aus älteren Versionen. `ensureModel` löscht zuerst `.part`-Reste abgebrochener Downloads. |
+| Ablage | `noBackupFilesDir` (Zwischenstand `.part`). Nicht in `filesDir`: Androids Cloud-Backup sichert höchstens 25 MB je App, mit dem Modell würde gar nichts mehr gesichert. `initApp` verschiebt ein Modell aus älteren Versionen. Bricht der Download ab, löscht `ensureModel` die `.part`-Datei, beim nächsten Mal auch Reste nach einem Absturz. |
 
 **Handy-Prüfung:** `Phone.read` liest Arbeitsspeicher (`ActivityManager.MemoryInfo.totalMem`), freien Speicherplatz, Kerne und die Prozessor-Merkmale aus `/proc/cpuinfo` (ohne `asimddp` gilt er als alt). `SpeechModel.problem` macht daraus die Warnung im Dialog.
 
@@ -254,9 +257,10 @@ Gemessen im Emulator (x86_64, 4 Kerne eines Ryzen 7 5700X; auf Handys dauert es 
 ### Threads und Zustand
 
 - `Voice` hat einen eigenen App-weiten Scope (Main). Download und Aufnahme laufen auf `Dispatchers.IO`, die Erkennung auf `Dispatchers.Default`.
-- `Voice.status` (Text für die UI, `null` = bereit) und `Voice.recording` sind Compose-State. Solange `status` gesetzt ist, ignoriert `toggle()` weitere Starts. So läuft nie mehr als eine Erkennung auf der Session.
+- `Voice.status` (Text für die UI, `null` = bereit) und `Voice.recording` sind Compose-State. Solange `status` gesetzt ist, startet `toggle()` nichts Neues; während eines Downloads bricht es ihn ab. So läuft nie mehr als eine Erkennung auf der Session.
 - Musste das Modell erst geladen werden, beginnt danach keine Aufnahme; ein Toast bittet um einen neuen Tipp.
 - Der erkannte Text steht in `Voice.text`, bis der Chat ihn ins Eingabefeld übernimmt. So überlebt er einen Tabwechsel.
+- Ist das Mikrofon gesperrt oder belegt, liefert Android lauter Nullen. Dann meldet die App das, statt die Stille zu erkennen.
 - Fehler (Netz, Prüfsumme, Mikrofon, Engine) erscheinen als Toast. Der Zustand wird im `finally` zurückgesetzt.
 - Texte kommen als UTF-8-Bytes aus JNI (nicht als `jstring`), weil `NewStringUTF` bei 4-Byte-Zeichen abstürzen kann.
 
@@ -270,7 +274,7 @@ Gemessen im Emulator (x86_64, 4 Kerne eines Ryzen 7 5700X; auf Handys dauert es 
 
 **`Notify.sync(ctx, edited)`** ist der einzige Weg, auf dem Erinnerungen erscheinen. Er läuft in `initApp` (App-Start, Alarm, Neustart, neue Uhrzeit oder Zeitzone) und nach jeder Änderung an Terminen oder Aufgaben (`edited = true`):
 
-1. Alles zeigen, was seit dem letzten Aufruf fällig wurde. Den Zeitpunkt merkt sich `reminded_until` in den SharedPreferences. So kommt jede Erinnerung genau einmal, auch wenn das Gerät aus oder die App per „Beenden erzwingen“ gestoppt war. Termine, die schon über eine Stunde laufen, und erledigte Aufgaben werden übersprungen.
+1. Alles zeigen, was seit dem letzten Aufruf fällig wurde. Den Zeitpunkt merkt sich `reminded_until` in den SharedPreferences. So kommt jede Erinnerung genau einmal, auch wenn das Gerät aus oder die App per „Beenden erzwingen“ gestoppt war. Termine, die schon über eine Stunde laufen, und erledigte Aufgaben werden übersprungen. Nach einem Wechsel der Zeitzone zählt `reminded_until` als Ortszeit der alten Zone (`reminded_zone`), sonst fielen auf Reisen nach Osten Erinnerungen aus.
 2. Einen einzigen Alarm auf die nächste Erinnerung stellen (`requestCode` 0, ersetzt den vorigen). Gibt es ein Widget, spätestens auf Mitternacht. Der Alarm ruft über `AlarmReceiver` wieder `sync` auf.
 
 Mit `edited` gilt nur die letzte Minute als „seit dem letzten Aufruf“: Ein Termin, dessen Erinnerungszeit beim Anlegen schon vorbei war, meldet sich nicht sofort. Bei Serien liefert `occurrences` die einzelnen Termine.
@@ -281,11 +285,11 @@ Mit `edited` gilt nur die letzte Minute als „seit dem letzten Aufruf“: Ein T
 
 ### Widget
 
-`TodayWidget` baut seine Zeilen in `lines(day, plan)` (getestet) und zeigt so viele, wie in die Höhe passen. Es wird nach jeder `Store`-Änderung, beim Wechsel des gewählten Plans, nach jedem Alarm und um Mitternacht neu gezeichnet. Farben für hell und dunkel stehen in `res/values/colors.xml` und `res/values-night/colors.xml`.
+`TodayWidget` baut seine Zeilen in `lines(day, plan)` (getestet) und zeigt so viele, wie bei der eingestellten Schriftgröße in die Höhe passen. Hoch- und Querformat bekommen je eine Ansicht, der Startbildschirm wählt. Es wird nach jeder `Store`-Änderung, beim Wechsel des gewählten Plans, nach jedem Alarm und um Mitternacht neu gezeichnet. Farben für hell und dunkel stehen in `res/values/colors.xml` und `res/values-night/colors.xml`.
 
 ### Vordergrunddienst
 
-`WorkService` (in `Notify.kt`, Typ `dataSync`) läuft, solange ein Chat arbeitet oder ein Diktat samt Modell-Download läuft. Ohne ihn friert Android die App kurz nach dem Verlassen ein und trennt ihre Verbindungen. `begin`/`end` zählen die laufenden Arbeiten. Der Dienst stoppt sich selbst, und zwar erst nach `startForeground`, weil Android die App sonst beendet. Die Benachrichtigung „Tellday arbeitet …“ hat den eigenen, stillen Kanal `arbeit`; Android zeigt sie erst nach einigen Sekunden. Ab Android 15 sind im Hintergrund höchstens 6 Stunden am Tag erlaubt.
+`WorkService` (in `Notify.kt`, Typ `dataSync`) läuft, solange ein Chat arbeitet oder ein Diktat samt Modell-Download läuft. Ohne ihn friert Android die App kurz nach dem Verlassen ein und trennt ihre Verbindungen. `begin`/`end` zählen die laufenden Arbeiten. Der Dienst stoppt sich selbst, und zwar erst nach `startForeground`, weil Android die App sonst beendet. Ein `WakeLock` hält den Prozessor bei ausgeschaltetem Bildschirm wach. Die Benachrichtigung „Tellday arbeitet …“ hat den eigenen, stillen Kanal `arbeit`; Android zeigt sie erst nach einigen Sekunden. Ab Android 15 sind im Hintergrund höchstens 6 Stunden am Tag erlaubt.
 
 ---
 
@@ -294,7 +298,7 @@ Mit `edited` gilt nur die letzte Minute als „seit dem letzten Aufruf“: Ein T
 `saveFile(ctx, filename, content)`:
 
 1. Dateiname bereinigen, Endung bestimmen (`.pdf`/`.txt`, sonst `.txt` anhängen).
-2. `MediaStore.Downloads` einfügen (ab API 29 ohne Speicher-Berechtigung). Bei Namensgleichheit benennt Android automatisch um.
+2. `MediaStore.Downloads` einfügen (ab API 29 ohne Speicher-Berechtigung). Bei Namensgleichheit benennt Android automatisch um; gemeldet wird der tatsächliche Name.
 3. Inhalt schreiben: TXT als UTF-8, PDF über `writePdf()`. Bei einem Fehler wird der Eintrag wieder gelöscht.
 4. Benachrichtigung mit `ACTION_VIEW`-Intent (`FLAG_GRANT_READ_URI_PERMISSION`).
 5. JSON `{saved, uri, mime}` an das Modell. Daraus rendert der Chat den „Öffnen“-Chip.
@@ -306,17 +310,17 @@ Mit `edited` gilt nur die letzte Minute als „seit dem letzten Aufruf“: Ein T
 ## Oberfläche
 
 - `App()`: `Scaffold` mit `NavigationBar` (6 Tabs, Beschriftung in fester Größe, weil sie sonst auf schmalen Handys nicht nebeneinander passt). Der Inhalt bekommt `padding` + `consumeWindowInsets` + `imePadding`, damit Edge-to-Edge (targetSdk 35) und Tastatur korrekt funktionieren.
-- Jeder Tab ist eine Composable-Funktion. Dialoge (`FitnessDialog`, `EventDialog`, `ModelDialog` usw.) nutzen `AlertDialog`, Rückfragen vor dem Löschen `ConfirmDelete`.
+- Jeder Tab ist eine Composable-Funktion. Dialoge (`FitnessDialog`, `EventDialog`, `ModelDialog` usw.) nutzen `AlertDialog`, Eingaben mit „Speichern“ über den gemeinsamen Rahmen `EditDialog`, eine Auswahl über `ChoiceDialog`, Rückfragen über `Confirm`.
 - **Heute:** `TodayTab` fasst Termine, Aufgaben, Training und Einkauf zusammen. `EventRow` und `EventDialog` teilt er sich mit dem Kalender.
 - **Rückgängig:** Löschen in der Oberfläche läuft über `delete(text) { … }`; `App()` zeigt danach die Snackbar.
 - **Datum und Uhrzeit:** `DateField` und `TimeField` öffnen die Auswahl von Material 3.
 - **Mehrere Listen/Pläne:** `GroupTab` ist der gemeinsame Rahmen für Einkauf und Fitness (auswählen, anlegen, umbenennen, löschen).
-- **Notizen:** `NoteGrid` zeigt Karten im Staggered Grid, gruppiert nach `edited` (Heute, Letzte 7 Tage, Älter). `NoteEditor` füllt den ganzen Tab und speichert ohne Knopf: beim Verlassen (`onDispose`, also auch beim Tabwechsel) und bei `ON_STOP`. Den Hintergrund zeichnet `notesBackdrop()` aus den Theme-Farben, ohne Bilddatei.
-- **Anlegen/Bearbeiten-Muster:** Der Dialog bekommt ein `JSONObject`. Ohne `id` legt er an, mit `id` bearbeitet er (Hilfsfunktion `upsert`). Geleerte optionale Felder werden als `JSONObject.NULL` übergeben und dadurch entfernt. Hat der Agent den Eintrag inzwischen gelöscht, legt `upsert` ihn neu an.
-- **Kein Textverlust:** `configChanges` im Manifest verhindert, dass Drehen oder der Wechsel in den Dunkelmodus die Activity neu erzeugt. Ein Tipp neben einen Dialog schließt ihn nicht. Ein `SaveableStateHolder` in `App()` behält halb Getipptes in Chat und Einkauf beim Tabwechsel. `singleTop` verhindert ein zweites Fenster beim Tipp auf eine Benachrichtigung.
+- **Notizen:** `NoteGrid` zeigt Karten im Staggered Grid, gruppiert nach `edited` (Heute, Letzte 7 Tage, Älter). `NoteEditor` füllt den ganzen Tab und speichert ohne Knopf: beim Verlassen (`onDispose`, also auch beim Tabwechsel) und bei `ON_STOP`. Lässt sich nicht speichern (Speicher voll), bleibt der Editor mit dem Text offen.
+- **Anlegen/Bearbeiten-Muster:** Der Dialog bekommt ein `JSONObject`. Ohne `id` legt er an, mit `id` bearbeitet er (Hilfsfunktion `upsert`). Geleerte optionale Felder werden als `JSONObject.NULL` übergeben und dadurch entfernt. Hat der Agent den Eintrag inzwischen gelöscht, legt `upsert` ihn neu an. Geschrieben werden nur geänderte Felder, damit nicht verloren geht, was der Agent bei offenem Dialog geändert hat.
+- **Kein Textverlust:** `configChanges` im Manifest verhindert, dass Drehen oder der Wechsel in den Dunkelmodus die Activity neu erzeugt. Ein Tipp neben einen Eingabe-Dialog schließt ihn nicht. Termin- und Aufgaben-Dialog überleben auch, dass Android die App im Hintergrund beendet (`rememberSaveable`). Ein `SaveableStateHolder` in `App()` behält halb Getipptes in Chat und Einkauf beim Tabwechsel. `singleTop` verhindert ein zweites Fenster beim Tipp auf eine Benachrichtigung.
 - Theme: `lightColorScheme`/`darkColorScheme` je nach Systemeinstellung.
 - App-Symbol: `res/drawable/ic_tellday.xml` (Sprechblase mit ausgeschnittener Sonne) dient in `res/mipmap-anydpi/ic_launcher.xml` als Vordergrund und als einfarbige Ebene für „Symbole mit Design“ ab Android 13. Die Sonne zeigt die Hintergrundfarbe.
-- Barrierefreiheit: alle Icon-Buttons haben eine `contentDescription`, klickbare Listeneinträge ein `onClickLabel` („Bearbeiten“), Kalendertage die Rolle `Button`.
+- Barrierefreiheit: alle Icon-Buttons haben eine `contentDescription`, klickbare Listeneinträge ein `onClickLabel` („Bearbeiten“), Kästchen den Namen ihres Eintrags, Kalendertage die Rolle `Button`, „ausgewählt“ und „mit Terminen“.
 
 ---
 
@@ -329,6 +333,7 @@ Mit `edited` gilt nur die letzte Minute als „seit dem letzten Aufruf“: Ein T
 | `POST_NOTIFICATIONS` | Benachrichtigungen (Laufzeitabfrage ab Android 13) |
 | `RECEIVE_BOOT_COMPLETED` | Erinnerungen nach Neustart neu planen |
 | `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC` | KI-Antworten und Downloads laufen weiter, wenn die App im Hintergrund ist |
+| `WAKE_LOCK` | der Prozessor bleibt dabei auch bei ausgeschaltetem Bildschirm wach |
 | `USE_EXACT_ALARM` | pünktliche Erinnerungen ab Android 13 (für Kalender-Apps vorgesehen) |
 | `SCHEDULE_EXACT_ALARM` (bis API 32) | pünktliche Erinnerungen auf Android 12/12L |
 
@@ -347,7 +352,7 @@ Keine Speicher- oder Foto-Berechtigung: `MediaStore.Downloads` und der Foto-Pick
 | Sprachmodell | Wird per HTTPS geladen und vor der Nutzung per SHA-256 geprüft | – |
 | Sprachaufnahmen | Bleiben im Speicher, werden nicht gespeichert und nicht gesendet | – |
 | Eingaben vom Modell | Werden validiert (`Store.validate`), URLs auf http(s) begrenzt, Dateinamen bereinigt | – |
-| Prompt-Injection | Webinhalte und Bilder gehen ungefiltert ans Modell, das alle Listen ändern kann (im Chat rückgängig zu machen). Das Gedächtnis ist nach einem Web-Tool bis zur nächsten Nutzer-Nachricht gesperrt. Hinausschicken kann es Daten per `fetch_url` nicht: erlaubt sind nur Adressen aus `web_search` oder aus Nutzer-Nachrichten (`Chat.mayFetch`). Andere Links in Antworten zeigen ihre volle Adresse | Bestätigung vor Löschen, Tool-Freigaben pro Sitzung |
+| Prompt-Injection | Webinhalte und Bilder gehen ungefiltert ans Modell, das alle Listen ändern kann (im Chat rückgängig zu machen). Das Gedächtnis ist nach einem Web-Tool bis zur nächsten Nutzer-Nachricht gesperrt. Hinausschicken kann es Daten per `fetch_url` nicht: erlaubt sind nur ganze Adressen aus `web_search` oder aus Nutzer-Nachrichten (`Chat.mayFetch`). Der zweite Weg nach außen ist die Suche: Der Suchtext geht an DuckDuckGo, aber ohne `!` und `\`, die an andere Seiten weiterleiten würden. Andere Links in Antworten zeigen ihre volle Adresse | Bestätigung vor Löschen, Tool-Freigaben pro Sitzung |
 | Datenabfluss | An den Anbieter gehen Chatverlauf, Bilder und alles, was der Agent per Tool liest | vertrauenswürdigen/lokalen Anbieter wählen |
 | Backup | Einträge können in die Cloud-Sicherung gelangen. Einstellungen samt API-Key sind ausgeschlossen (`res/xml/backup_rules.xml`, `data_extraction_rules.xml`), Chats liegen außerhalb | `android:allowBackup="false"`, wenn auch Einträge nicht gesichert werden sollen |
 
@@ -362,6 +367,8 @@ Keine Speicher- oder Foto-Berechtigung: `MediaStore.Downloads` und der Foto-Pick
 | Test | Prüft |
 |------|-------|
 | `StoreTest.crudValidationAndPersistence` | Anlegen, Ändern (id unveränderlich), Löschen, `null` entfernt Felder, Ablehnung ungültiger Termine/Wochentage/leerer Pflichtfelder/unbekannter Listen, Persistenz über Schließen/Öffnen, keine ID-Wiederverwendung |
+| `StoreTest.oneBadEntryNeverMakesAListUnreadable` | Halbe Emojis und zu große Einträge machen keine Liste unlesbar |
+| `StoreTest.aRejectedChangeEndsTheRecording` | Nach einer Ablehnung zählt nichts vom Nutzer als Änderung der KI |
 | `StoreTest.exercisesBelongToAPlanAndGoWithIt` | Übung braucht einen gültigen Plan, Löschen eines Plans nimmt nur seine Übungen mit |
 | `StoreTest.shoppingItemsBelongToAListAndGoWithIt` | Dasselbe für Artikel und Einkaufslisten, inklusive Verschieben |
 | `StoreTest.entriesFromOldVersionsMoveIntoAListAndAPlan` | Artikel und Übungen aus alten Versionen landen in einer Liste bzw. einem Plan, auch mit ungültigen Altwerten |
@@ -372,11 +379,21 @@ Keine Speicher- oder Foto-Berechtigung: `MediaStore.Downloads` und der Foto-Pick
 | `StoreTest.undoRestoresEverythingButLaterChanges` | Rückgängig samt Listen mit Inhalt, spätere Änderungen des Nutzers bleiben |
 | `StoreTest.manyAreDeletedWithOneChangeAndCanBeRestored` | `removeAll` meldet eine Änderung, Rückgängig holt alles zurück |
 | `StoreTest.widgetShowsTheDay` | Zeilen des Widgets |
-| `StoreTest.toolDefinitionsAreValidJson` | `TOOLS` ist gültiges JSON mit 9 Funktionen und Parametern |
-| `AgentToolsTest.reminderIsScheduledBeforeStart` | `Notify.sync` setzt den Alarm auf Start − `remind_min` |
-| `AgentToolsTest.oneAlarmAlwaysWaitsForTheNextReminder` | Der eine Alarm steht auf der nächsten Erinnerung, auch bei Serien, Aufgaben, nach Erledigen und Löschen |
+| `StoreTest.toolDefinitionsAreValidJson` | `TOOLS` ist gültiges JSON mit 9 Funktionen, Objekte haben `properties` |
+| `AgentToolsTest.oneAlarmAlwaysWaitsForTheNextReminder` | Der eine Alarm steht auf der nächsten Erinnerung, auch bei Serien, Aufgaben, nach Erledigen, Löschen und Zurückholen |
 | `AgentToolsTest.missedRemindersComeExactlyOnce` | Verpasstes kommt nach dem Neustart genau einmal, beim Anlegen schon Vergangenes nicht |
 | `AgentToolsTest.aClockSetBackDoesNotSilenceReminders` | Nach Korrektur einer falschen Uhr kommen Erinnerungen wieder |
+| `AgentToolsTest.travellingEastDoesNotSwallowReminders` | Nach einem Zeitzonenwechsel fällt keine Erinnerung aus |
+| `AgentToolsTest.widgetFitsItsHeightAndTurnsThePageAtMidnight` | Zeilen je nach Höhe und Schriftgröße, neuer Inhalt um Mitternacht |
+| `AgentToolsTest.questionAndAnswerAreSavedOnTheirOwn` | Frage, jeder Durchlauf und Antwort stehen gleich in der Datei |
+| `AgentToolsTest.theDraftOfANewChatStaysReachable` | Leerer Chat wird wiederverwendet und steht nie in der Liste |
+| `AgentToolsTest.aDamagedSpeechModelIsThrownAway` | Falsche Prüfsumme: Meldung, keine Datei bleibt liegen |
+| `AgentToolsTest.aModelThatNeverStopsIsCutOff` | Grenze von 50 Schritten |
+| `AgentToolsTest.aDoubleTapSendsOnlyOnce` | Zweiter Tipp auf „Senden“ startet nichts |
+| `AgentToolsTest.textSurvivesAnUnreadableImage` | Unlesbares Bild: der getippte Text bleibt |
+| `AgentToolsTest.aFailureInTheBackgroundIsReported` | Benachrichtigung, wenn ein Auftrag ohne sichtbare App scheitert |
+| `AgentToolsTest.providerErrorsAreShownAndHalfAnswersMarked` | Fehler mit HTTP 200, abgeschnittene Antworten |
+| `AgentToolsTest.theModelLearnsWhenAReminderWillNotCome` | Hinweis bei vergangener Erinnerung, wirkungslose Felder, Suchwort |
 | `AgentToolsTest.stoppingWhileTheModelThinksIsImmediateAndCanBeResumed` | Stopp in unter 1 s, „Nochmal“ ohne doppelte Frage |
 | `AgentToolsTest.stoppingBetweenToolsKeepsWhatWasDone` | Stopp mitten in mehreren Tools, Fortsetzen, Rückgängig |
 | `AgentToolsTest.chosenPersonaShapesThePromptAndIsRemembered` | Gewähltes Profil steht im System-Prompt und gilt nach dem Neustart |
@@ -385,7 +402,7 @@ Keine Speicher- oder Foto-Berechtigung: `MediaStore.Downloads` und der Foto-Pick
 | `AgentToolsTest.reminderNamesTheDayUnlessItIsToday` | Erinnerung nennt Wochentag und Datum, wenn der Termin nicht heute ist |
 | `AgentToolsTest.workServiceRunsExactlyAsLongAsThereIsWork` | Vordergrunddienst startet einmal und stoppt nach der letzten Arbeit |
 | `AgentToolsTest.chatsFromOldVersionsLeaveTheBackup` | `initApp` verschiebt Chats aus `filesDir` |
-| `AgentToolsTest.oddRepliesNeitherCrashNorDisappear` | Antwort ohne `role`, in Teilen oder leer; Wochentag im System-Prompt |
+| `AgentToolsTest.oddRepliesNeitherCrashNorDisappear` | Antwort ohne `role`, in Teilen oder leer; Uhrzeit nur am Ende der Anfrage |
 | `AgentToolsTest.answersShowTheirWebSources` | Quellen unter der richtigen Antwort, gelesene Seiten zuerst, keine doppelt |
 | `AgentToolsTest.pageEncodingComesFromTheServer` | Zeichenkodierung aus dem `Content-Type` |
 | `AgentToolsTest.chatsAreKeptApartAndSurviveARestart` | Mehrere Chats, Übernahme von `chat.json`, Neustart, Löschen |
@@ -396,31 +413,34 @@ Keine Speicher- oder Foto-Berechtigung: `MediaStore.Downloads` und der Foto-Pick
 | `AgentToolsTest.modelsComeFromTheProviderWithTheirContext` | Modell-Liste vom Anbieter, mit und ohne Kontextgröße |
 | `AgentToolsTest.contextWindowDropsOnlyTheOldestRounds` | Kontextfenster von Chat und Modell, Schnitt nur zwischen Runden |
 | `AgentToolsTest.failedRoundKeepsFinishedToolCallsAndDropsOldImages` | Agent-Schleife gegen einen lokalen Mini-Server: nach HTTP 500 bleibt der fertige Durchlauf erhalten, alte Bilder werden ersetzt |
-| `AgentToolsTest.fetchOnlyOpensAddressesFromSearchOrUser` | `fetch_url` lehnt Adressen ab, die weder aus der Suche noch vom Nutzer stammen |
+| `AgentToolsTest.fetchOnlyOpensAddressesFromSearchOrUser` | `fetch_url` lehnt Adressen und Teilstücke ab, die weder aus der Suche noch vom Nutzer stammen |
+| `AgentToolsTest.fetchReadsPagesButNeverReachesTheLocalNetwork` | Abruf samt Weiterleitung ins Heimnetz, präparierte Seiten |
 | `AgentToolsTest.memoryIsLockedAfterReadingTheWebUntilTheUserWritesAgain` | Nach einem Web-Tool kein Schreiben ins Gedächtnis |
 | `AgentToolsTest.searchResultWithoutSnippetDoesNotShiftTheOthers` | Suchtreffer ohne Snippet verschiebt die anderen nicht |
 | `AgentToolsTest.toolErrorsGoBackToTheModelInsteadOfCrashing` | `runTool` liefert bei kaputtem JSON und `remind_min` als Text „Fehler…“, nichts wird gespeichert |
 | `AgentToolsTest.fetchBlocksLocalNetwork` | `requirePublic` sperrt Loopback, private IPv4-Netze, 100.64.0.0/10, Link-Local und IPv6-ULA |
-| `MarkdownTest.unknownLinksShowTheirAddress` | Links zu unbekannten Adressen zeigen die Adresse |
+| `NoteEditorTest.notesAreSavedOnTabChangeAndWhenLeavingTheApp` | Oberfläche: Notizen speichern von selbst, Änderungen der KI bleiben |
+| `MarkdownTest.unknownLinksShowTheirAddress` | Links zu unbekannten oder vorgetäuschten Adressen zeigen die Adresse |
+| `MarkdownTest.aCodeBlockOnOneLineKeepsItsText` | Codeblock in einer Zeile |
 | `MarkdownTest.rendersCommonLlmMarkdown` | Überschrift, Listen, fett, Code, Codeblock, Link-Annotation, `2*3*4` bleibt unformatiert |
 | `MarkdownTest.addressesAreClickableWithoutTrailingPunctuation` | Nackte Adressen und Links mit Klammern, ohne Satzzeichen am Ende |
 
-`StoreTest` und `AgentToolsTest` laufen mit **Robolectric**, weil `SQLiteDatabase` ein Android-API ist. Beim ersten Lauf lädt Robolectric einmalig die Android-Laufzeit (`android-all`) aus Maven Central.
+Alle außer `MarkdownTest` laufen mit **Robolectric**, weil sie Android-Funktionen brauchen. Beim ersten Lauf lädt Robolectric einmalig die Android-Laufzeit (`android-all`) aus Maven Central.
 
-**Nicht automatisiert getestet** und nur manuell auf dem Gerät prüfbar: UI, echte LLM-Anbieter, die Live-Suche, Weiterleitungen beim Seitenabruf, PDF-Ausgabe, Bildverarbeitung, ob Android Alarme pünktlich auslöst, das Widget auf dem Startbildschirm und die Spracheingabe (Aufnahme, Modell-Download, native Erkennung). Die native Bibliothek läuft nur auf Android, nicht in JVM-Tests.
+**Nicht automatisiert getestet** und nur manuell auf dem Gerät prüfbar: der Rest der Oberfläche, echte LLM-Anbieter, die Live-Suche, PDF-Ausgabe, Bildverarbeitung, ob Android Alarme pünktlich auslöst, das Widget auf dem Startbildschirm und die Spracheingabe (Aufnahme, Modell-Download, native Erkennung). Die native Bibliothek läuft nur auf Android, nicht in JVM-Tests.
 
 ---
 
 ## Build und Abhängigkeiten
 
-**Voraussetzungen:** JDK 17, Android SDK mit Platform 35 und Build-Tools 35, dazu NDK 30.0.16248370 und CMake 3.22.1 für die Spracheingabe (lädt Gradle beim ersten Build selbst nach, wenn die SDK-Lizenzen akzeptiert sind). Liegt das SDK nicht am Standardort, gehört der Pfad als `sdk.dir=…` in `local.properties`. Gebaut wird für arm64 (Handys) und x86_64 (Emulator).
+**Voraussetzungen:** JDK 17, Android SDK mit Platform 35 und Build-Tools 34, dazu NDK 30.0.16248370 und CMake 3.22.1 für die Spracheingabe (lädt Gradle beim ersten Build selbst nach, wenn die SDK-Lizenzen akzeptiert sind). Liegt das SDK nicht am Standardort, gehört der Pfad als `sdk.dir=…` in `local.properties`. Gebaut wird für arm64 (Handys) und x86_64 (Emulator).
 
 ```powershell
 .\gradlew.bat assembleRelease
 adb install -r app\build\outputs\apk\release\app-release.apk
 ```
 
-`assembleDebug` baut eine Version zur Fehlersuche (größer und langsamer). Der erste Build dauert deutlich länger, weil er die Sprach-Engine für beide Architekturen kompiliert. Ihre Zwischendateien liegen in `~/.planer-cxx`, weil tiefe Projektpfade unter Windows sonst das 260-Zeichen-Limit sprengen.
+`assembleDebug` baut eine Version zur Fehlersuche (deutlich größer und langsamer). Der erste Build dauert deutlich länger, weil er die Sprach-Engine für beide Architekturen kompiliert. Ihre Zwischendateien liegen in `~/.planer-cxx`, weil tiefe Projektpfade unter Windows sonst das 260-Zeichen-Limit sprengen.
 
 > **Schlüssel sichern:** Beide Versionen sind mit `~/.android/debug.keystore` signiert. Android nimmt Updates nur mit demselben Schlüssel an. Geht die Datei verloren, muss die App deinstalliert werden, und ihre Daten sind weg. Deshalb eine Kopie außerhalb des PCs aufbewahren.
 
@@ -437,7 +457,7 @@ adb install -r app\build\outputs\apk\release\app-release.apk
 | activity-compose | 1.9.3 |
 | Test: JUnit / Robolectric | 4.13.2 / 4.14.1 |
 
-Release-Build: signiert mit demselben Schlüssel wie der Debug-Build (`~/.android/debug.keystore`), damit sich beide übereinander installieren lassen. Der Code wird nicht verkleinert (R8 aus). Der Schlüssel hat das Standardpasswort von Android. Für einen Verkauf oder den Play Store sollte ein eigener her, und zwar vor der ersten Weitergabe: Danach lässt er sich für installierte Apps nicht mehr einfach wechseln.
+Release-Build: signiert mit demselben Schlüssel wie der Debug-Build (`~/.android/debug.keystore`), damit sich beide übereinander installieren lassen. R8 lässt ungenutzten Bibliothekscode weg; die Tests prüfen nur die unverkleinerte Debug-Version, nach größeren Änderungen deshalb die Release-APK kurz von Hand ausprobieren. Der Schlüssel hat das Standardpasswort von Android. Für einen Verkauf oder den Play Store sollte ein eigener her, und zwar vor der ersten Weitergabe: Danach lässt er sich für installierte Apps nicht mehr einfach wechseln.
 
 **Lizenzen:** Eigene Teile stehen unter der PolyForm Strict License ([LICENSE.md](../LICENSE.md)), fremde unter ihrer eigenen ([NOTICE.md](../NOTICE.md)). Die Lizenztexte der fremden Teile liegen in `app/src/main/assets/THIRD-PARTY-NOTICES.md` und damit auch in jeder APK, denn MIT und Apache 2.0 verlangen sie bei der Weitergabe. Kommt eine Bibliothek oder ein Sprachmodell dazu, dort ergänzen.
 
@@ -445,12 +465,13 @@ Release-Build: signiert mit demselben Schlüssel wie der Debug-Build (`~/.androi
 
 ## Bekannte Grenzen (Shortcuts)
 
-Bewusste Vereinfachungen. Im Code sind sie mit `shortcut:` markiert.
+Bewusste Vereinfachungen. Die meisten sind im Code mit `shortcut:` markiert.
 
 | Stelle | Grenze | Umstellen, wenn … |
 |--------|--------|-------------------|
 | `search()` | Liest das HTML von DuckDuckGo aus und bricht bei Layoutänderung oder Drosselung | Suche unzuverlässig wird → SearXNG/Brave/Tavily-API |
 | `Chat.fitting` | Tokens sind geschätzt (3 Zeichen je Token, 1.500 je Bild); was nicht ins Kontextfenster passt, fällt weg | Schätzung zu ungenau → Tokenizer des Modells; Älteres wichtig → zusammenfassen |
+| `requirePublic()` | Prüft vor der Verbindung; ein Name, der danach auf eine lokale IP zeigt (DNS-Rebinding), käme durch | das stört → die geprüfte IP selbst verbinden |
 | `markdown()` | Keine Tabellen, Zitate, verschachtelte Formatierung | Modelle oft Tabellen liefern → Markdown-Bibliothek |
 | `chats/*.json` | Nur die letzten 3 Nutzer-Nachrichten eines Chats behalten ihr Bild | alte Bilder sichtbar bleiben sollen → Bilder separat speichern |
 | Spracheingabe | Erst aufnehmen, dann erkennen, kein Live-Text während des Sprechens; max. 120 s | Live-Anzeige gewünscht → Streaming-API von transcribe.cpp (`transcribe_stream_begin`) |
@@ -478,6 +499,6 @@ Bewusste Vereinfachungen. Im Code sind sie mit `shortcut:` markiert.
 
 **System-Prompt ändern:** `Agent.system()`.
 
-**Weiteres Sprachmodell:** In `Voice.kt` einen Eintrag in `SpeechModel` ergänzen. Die SHA-256 steht in der Hugging-Face-API (`/api/models/<repo>/tree/main`, Feld `oid` der Datei). Verfügbare Modelle stehen in `docs/models/` des transcribe.cpp-Repositorys.
+**Weiteres Sprachmodell:** In `Voice.kt` einen Eintrag in `SpeechModel` ergänzen. Die SHA-256 steht in der Hugging-Face-API (`/api/models/<repo>/tree/main`, Feld `lfs.oid` der Datei; das äußere `oid` ist nur eine SHA-1). Verfügbare Modelle stehen in `docs/models/` des transcribe.cpp-Repositorys.
 
 **transcribe.cpp aktualisieren:** Die Ordner `CMakeLists.txt`, `cmake/`, `include/`, `src/`, `ggml/` und die Lizenzdateien aus dem Upstream-Repo nach `app/src/main/cpp/transcribe.cpp/` kopieren und `VENDORED_FROM` aktualisieren. Die GPU-Backend-Ordner unter `ggml/src/` außer `ggml-cpu` und die Ordner `ggml/{examples,tests,docs,ci,scripts}` wieder weglassen. Meldet der Linker für arm64 fehlende `ggml_…`-Funktionen, `asr4all_stubs.cpp` anpassen; braucht asr4all sie nicht mehr, die Datei löschen. Danach prüfen, ob sich die C-API in `include/transcribe.h` geändert hat.

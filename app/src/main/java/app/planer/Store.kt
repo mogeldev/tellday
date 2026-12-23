@@ -73,7 +73,8 @@ object Store {
         if (db?.path == f.path) return
         db?.close()
         f.parentFile?.mkdirs() // databases/ existiert beim ersten Start noch nicht
-        db = SQLiteDatabase.openOrCreateDatabase(f, null).apply {
+        // Android löscht eine beschädigte Datenbank sonst ohne Meldung: aufheben, vielleicht lässt sich noch etwas retten
+        db = SQLiteDatabase.openOrCreateDatabase(f.path, null) { f.renameTo(File("${f.path}.kaputt")) }.apply {
             // AUTOINCREMENT: gelöschte IDs werden nie wiederverwendet (der Agent merkt sich IDs)
             execSQL("CREATE TABLE IF NOT EXISTS items (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, data TEXT NOT NULL)")
         }
@@ -102,7 +103,7 @@ object Store {
         item.keys().asSequence().filter { item.isNull(it) || it == "id" }.toList().forEach { item.remove(it) }
         validate(kind, item)
         complete(kind, item)
-        val data = item.toString()
+        val data = json(item)
         val id = db().insertOrThrow("items", null, ContentValues().apply { put("kind", kind); put("data", data) }).toInt()
         log?.add(Change(kind, id, null, data))
         changed(kind)
@@ -112,14 +113,7 @@ object Store {
     @Synchronized
     fun update(kind: String, id: Int, fields: JSONObject): JSONObject? {
         val merged = list(kind).find { it.getInt("id") == id } ?: return null
-        merged.remove("id")
-        fields.keys().forEach {
-            when {
-                it == "id" -> {}
-                fields.isNull(it) -> merged.remove(it) // null entfernt das Feld
-                else -> merged.put(it, fields.get(it))
-            }
-        }
+        fields.keys().forEach { if (fields.isNull(it)) merged.remove(it) else merged.put(it, fields.get(it)) } // null entfernt das Feld; eine fremde id verwirft write
         validate(kind, merged)
         complete(kind, merged)
         write(kind, id, merged)
@@ -201,10 +195,17 @@ object Store {
 
     private fun write(kind: String, id: Int, item: JSONObject) {
         item.remove("id")
-        val data = item.toString()
+        val data = json(item)
         log?.add(Change(kind, id, raw(id), data))
         db().update("items", ContentValues().apply { put("data", data) }, "id = ? AND kind = ?", arrayOf("$id", kind))
     }
+
+    /**
+     * Der Umweg über UTF-8 ersetzt halbe Emojis: SQLite verschluckt sonst das Zeichen danach, und die ganze Liste ist unlesbar.
+     * Zeilen über 2 MB kann Android nicht mehr lesen (600.000 Zeichen sind höchstens 1,8 MB).
+     */
+    private fun json(item: JSONObject): String =
+        String(item.toString().toByteArray()).also { require(it.length <= 600_000) { "Eintrag ist zu lang" } }
 
     private fun newGroup(g: Group) = add(g.kind, JSONObject().put("name", g.defaultName))
 
@@ -224,7 +225,7 @@ object Store {
         REQUIRED.getValue(kind).forEach { require(item.optString(it).isNotBlank()) { "Feld '$it' fehlt" } }
         if (kind == "notes") require(item.optString("title").isNotBlank() || item.optString("text").isNotBlank()) { "Feld 'title' oder 'text' fehlt" }
         if (kind == "calendar") {
-            requireNotNull(eventMillis(item)) { "start muss das Format yyyy-MM-ddTHH:mm haben" }
+            require(isTime(item.opt("start"))) { "start muss das Format yyyy-MM-ddTHH:mm haben" }
             if (item.has("repeat")) requireNotNull(Repeat.of(item)) { "repeat muss einer von ${Repeat.entries.map { it.key }} sein" }
             if (item.has("until")) require(isDate(item.get("until"))) { "until muss das Format yyyy-MM-dd haben" }
             if (item.has("skip")) require((item.get("skip") as? JSONArray)?.let { a -> (0 until a.length()).all { isDate(a.get(it)) } } == true) { "skip muss eine Liste von Daten yyyy-MM-dd sein" }
@@ -233,18 +234,20 @@ object Store {
         }
         if (kind == "tasks") {
             if (item.has("due")) require(isDate(item.get("due"))) { "due muss das Format yyyy-MM-dd haben" }
-            if (item.has("remind_at")) require(runCatching { LocalDateTime.parse(item.getString("remind_at")) }.isSuccess) { "remind_at muss das Format yyyy-MM-ddTHH:mm haben" }
+            if (item.has("remind_at")) require(isTime(item.get("remind_at"))) { "remind_at muss das Format yyyy-MM-ddTHH:mm haben" }
         }
         if (kind == "memory") require(item.getString("text").length <= MAX_MEMORY) { "text darf höchstens $MAX_MEMORY Zeichen haben" } // geht mit jeder Anfrage an die KI
         // Text wie "8-12" zeigt die Oberfläche sonst als 0 an
         val numbers = listOf("remind_min") + if (kind == "fitness") listOf("sets", "reps", "weight") else emptyList()
-        numbers.forEach { if (item.has(it)) require(item.opt(it) is Number) { "$it muss eine Zahl sein" } }
+        numbers.forEach { if (item.has(it)) require(item.opt(it) is Number && item.getLong(it) in Int.MIN_VALUE..Int.MAX_VALUE) { "$it muss eine Zahl sein" } }
         if (kind == "fitness") require(item.getString("day") in DAYS) { "day muss einer von $DAYS sein" }
         val g = GROUPS[kind] ?: return
         if (item.has(g.key)) require(list(g.kind).any { it.get("id") == item.get(g.key) }) { "${g.key} muss die id eines Eintrags aus '${g.kind}' sein" }
     }
 
-    private fun isDate(v: Any) = runCatching { LocalDate.parse(v as String) }.isSuccess
+    // Jahre wie +999999999 kann der Wecker nicht umrechnen, die App stürzte dann bei jedem Start ab
+    private fun isDate(v: Any?) = runCatching { LocalDate.parse(v as String).year in 1..9999 }.getOrDefault(false)
+    private fun isTime(v: Any?) = runCatching { LocalDateTime.parse(v as String).year in 1..9999 }.getOrDefault(false)
 
     private fun changed(kind: String) {
         version.intValue++
@@ -259,9 +262,6 @@ fun millis(t: LocalDateTime): Long = t.atZone(ZoneId.systemDefault()).toInstant(
 
 /** Startzeit eines Termins (bei Serien: des ersten). */
 fun startOf(e: JSONObject): LocalDateTime = LocalDateTime.parse(e.getString("start"))
-
-/** Startzeit in Epoch-Millis, null bei ungültigem Format. */
-fun eventMillis(e: JSONObject): Long? = runCatching { millis(startOf(e)) }.getOrNull()
 
 /** Alle Startzeiten eines Termins ab [from], bei Serien ohne Ende unendlich viele. */
 fun occurrences(e: JSONObject, from: LocalDate): Sequence<LocalDateTime> {

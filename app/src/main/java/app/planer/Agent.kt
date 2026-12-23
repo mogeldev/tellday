@@ -59,16 +59,16 @@ const val MAX_CONTEXT = 1_000_000
 private const val MAX_PAGE_CHARS = 2_000_000
 private val KIND = """{"type":"string","enum":${JSONArray(Store.KINDS)}}"""
 
-/** Tool-Definitionen im OpenAI-Format (function calling). */
+/** Tool-Definitionen im OpenAI-Format (function calling). Leere "properties": OpenAI zeigt dem Modell Objekte ohne dieses Feld gar nicht. */
 val TOOLS = JSONArray(
     """
 [
- {"type":"function","function":{"name":"list_items","description":"Alle Einträge einer Liste lesen. Bei calendar mit from und to (yyyy-MM-dd): nur die Termine in diesem Zeitraum, Serien in einzelne Termine aufgelöst.",
-  "parameters":{"type":"object","properties":{"kind":$KIND,"from":{"type":"string"},"to":{"type":"string"}},"required":["kind"]}}},
+ {"type":"function","function":{"name":"list_items","description":"Alle Einträge einer Liste lesen. Bei calendar mit from und to (yyyy-MM-dd): nur die Termine in diesem Zeitraum, Serien in einzelne Termine aufgelöst. Mit query: nur Einträge, die diesen Text enthalten (bei vielen Notizen).",
+  "parameters":{"type":"object","properties":{"kind":$KIND,"query":{"type":"string"},"from":{"type":"string"},"to":{"type":"string"}},"required":["kind"]}}},
  {"type":"function","function":{"name":"add_item","description":"Eintrag anlegen. Felder je Liste: lists {name} (Einkaufslisten), shopping {list (id aus lists), name, qty, done} (Artikel einer Liste), plans {name} (Trainingspläne), fitness {plan (id aus plans), exercise, day (Mo..So), sets, reps, weight} (Übungen eines Plans), calendar {title, start 'yyyy-MM-ddTHH:mm', remind_min (optional, Minuten vorher -> Push-Erinnerung), note, repeat (optional: daily, weekly, biweekly, monthly, yearly), until (optional, letzter Tag der Serie 'yyyy-MM-dd'), skip (optional, Liste ausfallender Tage ['yyyy-MM-dd'])}, tasks {title, due (optional, fällig am 'yyyy-MM-dd'), remind_at (optional, 'yyyy-MM-ddTHH:mm' -> Push-Erinnerung), note, done} (Aufgaben), notes {title, text} (mindestens eins davon), memory {text} (dein Gedächtnis: Dauerhaftes über den Nutzer, gilt in allen Chats).",
-  "parameters":{"type":"object","properties":{"kind":$KIND,"item":{"type":"object"}},"required":["kind","item"]}}},
+  "parameters":{"type":"object","properties":{"kind":$KIND,"item":{"type":"object","properties":{}}},"required":["kind","item"]}}},
  {"type":"function","function":{"name":"update_item","description":"Felder eines Eintrags ändern (nur die angegebenen Felder; Wert null entfernt ein Feld, z. B. remind_min).",
-  "parameters":{"type":"object","properties":{"kind":$KIND,"id":{"type":"integer"},"fields":{"type":"object"}},"required":["kind","id","fields"]}}},
+  "parameters":{"type":"object","properties":{"kind":$KIND,"id":{"type":"integer"},"fields":{"type":"object","properties":{}}},"required":["kind","id","fields"]}}},
  {"type":"function","function":{"name":"delete_item","description":"Eintrag löschen. Eine Einkaufsliste (lists) oder ein Trainingsplan (plans) wird samt Inhalt gelöscht, ein Termin mit repeat samt allen Wiederholungen (einzelne Tage stattdessen in skip eintragen).",
   "parameters":{"type":"object","properties":{"kind":$KIND,"id":{"type":"integer"}},"required":["kind","id"]}}},
  {"type":"function","function":{"name":"list_exercises","description":"Katalog der wählbaren Übungen für den Fitnessplan.","parameters":{"type":"object","properties":{}}}},
@@ -86,7 +86,7 @@ val TOOLS = JSONArray(
 
 /**
  * Ein Chat mit Verlauf im OpenAI-Nachrichtenformat (ohne System-Prompt). Jeder Chat arbeitet für sich, auch mehrere gleichzeitig.
- * Datei: erste Zeile Kopfdaten {title, updated, context, model, effort},zweite Zeile die Nachrichten. Die Chat-Liste liest so nur die erste Zeile.
+ * Datei: erste Zeile Kopfdaten {title, updated, context, model, effort}, zweite Zeile die Nachrichten. Die Chat-Liste liest so nur die erste Zeile.
  */
 class Chat(path: File) {
     /** Dateiname, unterscheidet die Chats (z. B. für halb Getipptes in der Oberfläche). */
@@ -145,6 +145,7 @@ class Chat(path: File) {
 
     fun save(at: Long = System.currentTimeMillis()) {
         if (!loaded) { error = "Chat nicht gespeichert: Datei nicht lesbar"; return } // nie einen ungelesenen Verlauf überschreiben
+        if (history.isEmpty()) return // ein Chat kommt erst mit seiner ersten Nachricht in die Liste
         updated = at
         if (title.isBlank()) title = history.firstOrNull { it.getString("role") == "user" }
             ?.let { withoutImage(it).getString("content").trim().lineSequence().first().take(60) }.orEmpty()
@@ -167,14 +168,20 @@ class Chat(path: File) {
         if (m.provider != model?.provider || m.id != model?.id) neutralize()
         model = m
         Agent.rememberModel(ctx, m)
-        if (history.isNotEmpty()) save(updated)
+        save(updated)
     }
 
     /** Denkaufwand für diesen Chat wählen, neue Chats starten auch damit. */
     fun chooseEffort(ctx: Context, e: Effort) {
         effort = e
         Agent.rememberEffort(ctx, e)
-        if (history.isNotEmpty()) save(updated)
+        save(updated)
+    }
+
+    /** Ein noch leerer Chat startet mit der letzten Wahl, auch wenn sie erst nach seinem Anlegen getroffen wurde. */
+    fun useDefaults() {
+        model = Agent.lastModel
+        effort = Agent.lastEffort
     }
 
     /**
@@ -203,6 +210,12 @@ class Chat(path: File) {
 
     fun send(ctx: Context, text: String, image: Uri? = null) = work(ctx) { app ->
         changes.clear()
+        // Manche Server verlangen, dass sich die Rollen abwechseln. Blieb die letzte Nachricht ohne Antwort, lehnten sie den Chat ab hier immer ab.
+        // Auch ihr Bild geht nicht noch einmal mit: Vielleicht versteht das Modell keine Bilder
+        if (history.isNotEmpty() && history.last().getString("role") != "assistant") {
+            history[history.lastIndex] = withoutImage(history.last())
+            history.add(JSONObject().put("role", "assistant").put("content", "(keine Antwort)"))
+        }
         val content: Any = if (image == null) text else try {
             val url = withContext(Dispatchers.IO) { imageDataUrl(app, image) }
             JSONArray().apply {
@@ -231,7 +244,8 @@ class Chat(path: File) {
     /** Läuft auf IO. Beim Stoppen geht es sofort weiter, das Ergebnis des blockierenden Aufrufs wird verworfen. */
     private suspend fun <T> abandonable(block: () -> T): T = Agent.scope.async(Dispatchers.IO) { block() }.await()
 
-    private fun work(ctx: Context, prepare: suspend (Context) -> Unit): Job = Agent.scope.launch {
+    /** Läuft schon ein Auftrag (Doppeltipp auf „Senden“), bleibt es bei dem. */
+    private fun work(ctx: Context, prepare: suspend (Context) -> Unit): Job = job?.takeUnless { it.isCompleted } ?: Agent.scope.launch {
         val app = ctx.applicationContext
         var complete = -1 // bis hier ist der Verlauf vollständig (jeder tool_call hat seine Antwort)
         busy = true
@@ -247,7 +261,7 @@ class Chat(path: File) {
                 val all = history.toList()
                 val limit = minOf(context, modelLimit)
                 ensureActive()
-                val reply = abandonable { Agent.request(provider, modelId, JSONArray(listOf(Agent.system()) + fitting(all, limit)), effort) { connection = it } }
+                val reply = abandonable { Agent.request(provider, modelId, JSONArray(listOf(Agent.system()) + withTime(fitting(all, limit))), effort) { connection = it } }
                 history.add(reply)
                 val calls = reply.optJSONArray("tool_calls")
                 if (calls == null || calls.length() == 0) return@launch
@@ -281,6 +295,8 @@ class Chat(path: File) {
             busy = false
             save()
             WorkService.end()
+            // „Tellday arbeitet …“ verschwindet sonst genau wie bei Erfolg
+            if (!MainActivity.visible && unanswered) Notify.show(app, title.ifBlank { "Chat" }, error ?: "Nicht fertig geworden")
         }
     }.also { job = it }
 
@@ -313,6 +329,20 @@ class Chat(path: File) {
         return all.drop(start)
     }
 
+    /**
+     * Hängt der letzten Nutzer-Nachricht die Uhrzeit an, nur für die Anfrage. Im System-Prompt stünde sie vor dem ganzen Verlauf,
+     * und Anbieter müssten ihn nach jeder Minute neu rechnen (und voll abrechnen) statt aus dem Cache zu nehmen.
+     */
+    private fun withTime(messages: List<JSONObject>): List<JSONObject> {
+        val last = messages.indexOfLast { it.getString("role") == "user" }
+        val now = "[Von der App: Jetzt ist ${LocalDateTime.now().format(DateTimeFormatter.ofPattern("EEEE, yyyy-MM-dd'T'HH:mm", Locale.GERMAN))} (${ZoneId.systemDefault()})]"
+        return messages.mapIndexed { i, m ->
+            val c = m.opt("content")
+            if (i != last) m
+            else JSONObject().put("role", "user").put("content", if (c is JSONArray) JSONArray(c.toString()).put(JSONObject().put("type", "text").put("text", now)) else "$c\n\n$now")
+        }
+    }
+
     /** Nutzer-Nachricht ohne Bild: nur der Text, mit Hinweis "[Bild]". */
     private fun withoutImage(m: JSONObject): JSONObject {
         val parts = m.opt("content") as? JSONArray ?: return m
@@ -327,8 +357,16 @@ class Chat(path: File) {
     fun mayFetch(url: String): Boolean {
         // Aus dem gespeicherten Verlauf, damit Treffer auch nach einem App-Neustart gelten
         if (results(history, "web_search").any { r -> webLinks(r).any { it.url.trimEnd('/') == url.trimEnd('/') } }) return true
-        val bare = url.substringAfter("://").removePrefix("www.").trimEnd('/')
-        return history.any { it.getString("role") == "user" && withoutImage(it).getString("content").contains(bare, ignoreCase = true) }
+        // Nur die ganze Adresse, kein Teilstück: Sonst verriete …/a, …/ab, …/abc einem Angreifer Zeichen für Zeichen eine Notiz
+        val wanted = bare(url)
+        return history.any { m -> m.getString("role") == "user" && withoutImage(m).getString("content").split(Regex("""[\s<>"„“]+""")).any { bare(it) == wanted || bare(it.trim { c -> c in "()[].,;:!?*'`" }) == wanted } }
+    }
+
+    /** Adresse ohne http(s)://, www. und Schrägstrich am Ende, der Rechnername klein geschrieben. */
+    private fun bare(url: String): String {
+        val rest = url.substringAfter("://").trimEnd('/')
+        val host = rest.substringBefore('/')
+        return host.lowercase().removePrefix("www.") + rest.removePrefix(host)
     }
 
     /** Die KI hat seit der letzten Nutzer-Nachricht Inhalte aus dem Web gelesen. */
@@ -370,9 +408,12 @@ enum class Persona(val title: String, val style: String) {
     MINIMALISTIN("Minimalistin", "Du bist weiblich und eine Minimalistin: so wenige Wörter wie möglich, kein Smalltalk. Links und nötige Rückfragen bleiben."),
 }
 
-/** Wie lange das Modell vor der Antwort nachdenkt (`reasoning_effort`). Standard schickt nichts mit: Viele Modelle lehnen das Feld ab. */
+/**
+ * Wie lange das Modell vor der Antwort nachdenkt (`reasoning_effort`). Standard schickt nichts mit: Viele Modelle lehnen das Feld ab.
+ * Aus brauchen neuere OpenAI-Modelle: Über Chat Completions erlauben sie Tools nur ohne Nachdenken.
+ */
 enum class Effort(val title: String, val value: String?) {
-    STANDARD("Standard", null), LOW("Niedrig", "low"), MEDIUM("Mittel", "medium"), HIGH("Hoch", "high");
+    STANDARD("Standard", null), OFF("Aus", "none"), LOW("Niedrig", "low"), MEDIUM("Mittel", "medium"), HIGH("Hoch", "high");
 
     companion object {
         fun of(name: String?) = entries.find { it.name == name } ?: STANDARD
@@ -403,6 +444,7 @@ object Agent {
             if (a.length() == 0 || target.exists()) AtomicFile(old).delete()
         }
         chats.clear()
+        unsent = null
         // .bak: AtomicFile auf Android 10 nach einem Abbruch beim Schreiben
         chats += d.list().orEmpty().map { it.removeSuffix(".bak") }.filter { it.endsWith(".json") }.distinct()
             .map { Chat(File(d, it)) }.filter { it.readHead() }
@@ -416,8 +458,13 @@ object Agent {
         current = chat
     }
 
+    /** Der neue Chat ohne Nachrichten steht nicht in [chats]. Hier gemerkt, damit halb Getipptes darin erreichbar bleibt. */
+    private var unsent: Chat? = null
+
     fun newChat() {
-        current = Chat(File(dir, "${System.currentTimeMillis()}.json"))
+        val c = unsent?.takeIf { it.history.isEmpty() }?.apply { useDefaults() } ?: Chat(File(dir, "${System.currentTimeMillis()}.json"))
+        unsent = c
+        current = c
     }
 
     fun delete(chat: Chat) {
@@ -486,18 +533,27 @@ object Agent {
     /** Modelle des Anbieters. Die Kontextgröße gehört nicht zum OpenAI-Format, viele Anbieter liefern sie unter eigenem Namen mit. */
     fun models(p: Provider): List<Model> {
         val res = http(p.url.trimEnd('/') + "/models", auth = bearer(p.key)).trim()
-        val a = if (res.startsWith("[")) JSONArray(res) else JSONObject(res).getJSONArray("data")
+        val a = if (res.startsWith("[")) JSONArray(res) else answer(res).optJSONArray("data") ?: throw unexpected(res)
         return (0 until a.length()).map { a.getJSONObject(it) }.map { m ->
-            Model(p.id, m.getString("id"), listOf("context_length", "context_window", "max_model_len", "max_input_tokens").firstNotNullOfOrNull { k -> m.optInt(k).takeIf { it > 0 } } ?: 0)
+            Model(p.id, m.getString("id"), listOf("context_length", "context_window", "max_context_length", "max_model_len", "max_input_tokens").firstNotNullOfOrNull { k -> m.optInt(k).takeIf { it > 0 } } ?: 0)
         }.sortedBy { it.id.lowercase() }
     }
+
+    /** Manche Anbieter melden Fehler mit Status 200, z. B. bei Überlastung oder wenn /v1 in der Adresse fehlt. */
+    private fun answer(res: String): JSONObject {
+        val o = runCatching { JSONObject(res) }.getOrNull() ?: throw unexpected(res)
+        if (!o.isNull("error")) throw IOException(o.get("error").toString().take(300))
+        return o
+    }
+
+    private fun unexpected(res: String) = IOException("Unerwartete Antwort, stimmt die Base-URL? ${res.take(300)}")
 
     private fun bearer(key: String) = key.takeIf { it.isNotBlank() }?.let { "Bearer $it" }
 
     fun system() = JSONObject().put("role", "system").put(
         "content",
         "Du bist der Planungsassistent in einer Android-App mit Einkaufslisten, Trainingsplänen, Kalender und Notizen. " +
-            "Du bedienst alles über die Tools. Jetzt ist ${LocalDateTime.now().format(DateTimeFormatter.ofPattern("EEEE, yyyy-MM-dd'T'HH:mm", Locale.GERMAN))} (${ZoneId.systemDefault()}). " +
+            "Du bedienst alles über die Tools. Datum und Uhrzeit stehen unter der letzten Nachricht des Nutzers. " +
             "Lies Listen vor dem Ändern, um IDs zu kennen. Nutze web_search/fetch_url für aktuelle Infos, " +
             "create_file für PDF/TXT. Antworte knapp auf Deutsch. " +
             "Stammt etwas aus dem Web, verlinke die Seite als [Titel](Adresse). " +
@@ -520,14 +576,28 @@ object Agent {
             bearer(p.key),
             onOpen = onOpen,
         )
-        val m = JSONObject(res).getJSONArray("choices").getJSONObject(0).getJSONObject("message")
+        val choice = answer(res).optJSONArray("choices")?.optJSONObject(0) ?: throw unexpected(res)
+        if (!choice.isNull("error")) throw IOException(choice.get("error").toString().take(300)) // mitten in der Antwort gescheitert
+        val m = choice.optJSONObject("message") ?: throw unexpected(res)
         m.put("role", "assistant") // fehlt bei manchen Anbietern, ohne stürzte die Anzeige bei jedem Start ab
         // Manche Modelle schicken den Text in Teilen, z. B. [{type:thinking}, {type:text}]
         (m.opt("content") as? JSONArray)?.let { a ->
             m.put("content", (0 until a.length()).mapNotNull { a.optJSONObject(it) }.filter { it.optString("type") == "text" }.joinToString("") { it.optString("text") })
         }
-        if ((m.opt("content") as? String).isNullOrBlank() && (m.optJSONArray("tool_calls")?.length() ?: 0) == 0) throw IOException("Die KI hat keinen Text geschickt")
+        val calls = m.optJSONArray("tool_calls")?.length() ?: 0
+        if ((m.opt("content") as? String).isNullOrBlank() && calls == 0) throw IOException("Die KI hat keinen Text geschickt")
+        if (choice.optString("finish_reason") == "length") {
+            // Halbe Tool-Aufrufe nicht ausführen: Das Modell versuchte es sonst bis zu 50-mal auf dieselbe Weise
+            if (calls > 0) throw IOException("Antwort zu lang, der Anbieter hat sie abgeschnitten")
+            m.put("content", m.getString("content") + " … (vom Anbieter abgeschnitten)")
+        }
         return m
+    }
+
+    /** Einträge, die das Suchwort query enthalten; ohne query alle. */
+    private fun matching(items: List<JSONObject>, a: JSONObject): List<JSONObject> {
+        val q = if (a.isNull("query")) "" else a.getString("query")
+        return items.filter { e -> q.isEmpty() || e.keys().asSequence().any { e.optString(it).contains(q, ignoreCase = true) } }
     }
 
     /** Termine eines Zeitraums. "start" ist der einzelne Termin, "series_start" bei Serien der gespeicherte erste. */
@@ -535,9 +605,21 @@ object Agent {
         val from = LocalDate.parse(a.getString("from"))
         val to = if (a.isNull("to")) from else LocalDate.parse(a.getString("to"))
         require(ChronoUnit.DAYS.between(from, to) in 0..366) { "to muss 0 bis 366 Tage nach from liegen" }
-        return JSONArray(agenda(Store.list("calendar"), from, to).map { (t, e) ->
+        return JSONArray(agenda(matching(Store.list("calendar"), a), from, to).map { (t, e) ->
             JSONObject(e.toString()).put("start", t.toString()).apply { if (e.has("repeat")) put("series_start", e.getString("start")) }
         }).toString()
+    }
+
+    /** Eintrag für das Modell, mit Hinweis, wenn seine Erinnerung schon vorbei ist: Es soll nichts zusagen, was nie kommt. */
+    private fun saved(e: JSONObject): String {
+        val at = when {
+            e.has("remind_at") -> LocalDateTime.parse(e.getString("remind_at"))
+            e.has("remind_min") && !e.has("repeat") -> startOf(e).minusMinutes(e.getLong("remind_min"))
+            else -> null
+        }
+        // Eine Minute Spielraum: So lange meldet Notify.sync noch nach
+        val late = at != null && at < LocalDateTime.now().minusMinutes(1) && !e.optBoolean("done")
+        return "$e" + if (late) "\nAchtung: Der Zeitpunkt der Erinnerung ist schon vorbei, es kommt keine." else ""
     }
 
     fun runTool(ctx: Context, name: String, args: String, chat: Chat): String = try {
@@ -545,10 +627,15 @@ object Agent {
         // Das Gedächtnis gilt in allen Chats: Eine präparierte Webseite soll dort nichts hinterlegen
         if ((name == "add_item" || name == "update_item") && a.optString("kind") == "memory")
             require(!chat.readWeb()) { "Nach web_search/fetch_url ist das Gedächtnis gesperrt, bis der Nutzer wieder schreibt" }
+        // Nur hier und nicht in Store.validate: Ältere Einträge mit so einem Feld müssen sich weiter abhaken lassen
+        val useless = when (a.optString("kind")) { "calendar" -> listOf("remind_at"); "tasks" -> listOf("remind_min", "repeat"); else -> emptyList() }
+        (a.optJSONObject("item") ?: a.optJSONObject("fields"))?.let { f ->
+            useless.find { !f.isNull(it) }?.let { error("'$it' wirkt bei ${a.getString("kind")} nicht. Termine kennen remind_min und repeat, Aufgaben remind_at") }
+        }
         when (name) {
-            "list_items" -> if (a.getString("kind") == "calendar" && !a.isNull("from")) events(a) else JSONArray(Store.list(a.getString("kind"))).toString()
-            "add_item" -> Store.record(chat.changes) { Store.add(a.getString("kind"), a.getJSONObject("item")) }.toString()
-            "update_item" -> Store.record(chat.changes) { Store.update(a.getString("kind"), a.getInt("id"), a.getJSONObject("fields")) }?.toString() ?: "Nicht gefunden"
+            "list_items" -> if (a.getString("kind") == "calendar" && !a.isNull("from")) events(a) else JSONArray(matching(Store.list(a.getString("kind")), a)).toString()
+            "add_item" -> saved(Store.record(chat.changes) { Store.add(a.getString("kind"), a.getJSONObject("item")) })
+            "update_item" -> Store.record(chat.changes) { Store.update(a.getString("kind"), a.getInt("id"), a.getJSONObject("fields")) }?.let(::saved) ?: "Nicht gefunden"
             "delete_item" -> if (Store.record(chat.changes) { Store.remove(a.getString("kind"), a.getInt("id")) }) "Gelöscht" else "Nicht gefunden"
             "list_exercises" -> JSONArray(Store.EXERCISES).toString()
             "web_search" -> search(a.getString("query"))
@@ -572,7 +659,7 @@ fun http(url: String, body: String? = null, auth: String? = null, publicOnly: Bo
     val c = URL(url).openConnection() as HttpURLConnection
     onOpen(c)
     c.connectTimeout = 20_000
-    c.readTimeout = 180_000
+    c.readTimeout = if (body == null) 30_000 else 180_000 // nur die KI denkt lange nach
     c.instanceFollowRedirects = !publicOnly // sonst ginge die Anfrage ans lokale Gerät raus, bevor wir das Ziel prüfen
     c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) Tellday")
     auth?.let { c.setRequestProperty("Authorization", it) }
@@ -613,8 +700,9 @@ private fun Reader.readAtMost(max: Int): String {
 private fun plain(html: String) = Html.fromHtml(html, Html.FROM_HTML_MODE_LEGACY).toString()
 
 // shortcut: parst die HTML-Seite von DuckDuckGo, bricht bei Layout-Änderung/Rate-Limit; dann auf SearXNG/Such-API umstellen
+// Ohne ! und \: DuckDuckGo leitet solche Suchen direkt an fremde Seiten weiter, eine präparierte Webseite könnte so Notizen hinausschicken
 fun search(query: String): String =
-    parseResults(http("https://html.duckduckgo.com/html/?q=" + URLEncoder.encode(query, "UTF-8")))
+    parseResults(http("https://html.duckduckgo.com/html/?q=" + URLEncoder.encode(query.replace(Regex("""[!\\]"""), " "), "UTF-8")))
 
 fun parseResults(html: String): String {
     val snippet = Regex("""class="result__snippet"[^>]*>(.*?)</a>""", RegexOption.DOT_MATCHES_ALL)
@@ -638,7 +726,8 @@ fun webLinks(result: String): List<WebLink> =
 
 fun fetch(url: String): String {
     require(url.startsWith("http://") || url.startsWith("https://")) { "Nur http(s)-URLs" }
-    val html = http(url, publicOnly = true).replace(Regex("<(script|style)[^>]*>.*?</\\1>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)), "")
+    // Ein offener Block gilt bis zum Seitenende, wie im Browser. Sonst rechnete eine präparierte Seite voller <script> minutenlang
+    val html = http(url, publicOnly = true).replace(Regex("<(script|style)[^<>]*>.*?(</\\1\\s*>|\\z)", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)), "")
     // Vorspann, damit eine Seite, die JSON liefert, im Chat nie als gespeicherte Datei gilt
     return "Webseite $url:\n" + plain(html).replace(Regex("\\s+"), " ").trim().take(8000)
 }
@@ -674,6 +763,8 @@ fun saveFile(ctx: Context, filename: String, content: String): String {
         ctx.contentResolver.delete(uri, null, null) // keine leere Datei zurücklassen
         throw e
     }
+    // Gab es den Namen schon, hängt Android „ (1)“ an
+    ctx.contentResolver.query(uri, arrayOf(MediaStore.Downloads.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) name = it.getString(0) ?: name }
     Notify.show(ctx, "Datei gespeichert", "Download/$name", viewIntent(uri, mime))
     return JSONObject().put("saved", "Download/$name").put("uri", uri.toString()).put("mime", mime).toString()
 }

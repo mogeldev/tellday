@@ -21,6 +21,13 @@ class MarkdownTest {
     fun unknownLinksShowTheirAddress() {
         val s = markdown("[Rezept](https://evil.example/?d=x) [Gut](https://ok.example) [https://same.example](https://same.example)") { it == "https://ok.example" }
         assertEquals("Rezept (https://evil.example/?d=x) Gut https://same.example", s.text)
+        // Auch ein Suchtreffer darf sich nicht als andere Seite ausgeben
+        assertEquals("https://bank.example (https://ok.example) www.bank.example (https://ok.example)", markdown("[https://bank.example](https://ok.example) [www.bank.example](https://ok.example)").text)
+    }
+
+    @Test
+    fun aCodeBlockOnOneLineKeepsItsText() {
+        assertEquals("npm install\ndanach", markdown("```npm install```\ndanach").text)
     }
 
     @Test

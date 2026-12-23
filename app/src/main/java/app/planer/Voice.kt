@@ -67,6 +67,7 @@ object Voice {
     var recording by mutableStateOf(false)
     /** Erkannter Text, bis der Chat ihn ins Eingabefeld übernimmt (auch nach einem Tabwechsel). */
     var text by mutableStateOf("")
+    @Volatile private var cancel = false
     private var session = 0L
     private var loaded = false
     private var opened: SpeechModel? = null // Modell der offenen [session]
@@ -82,10 +83,10 @@ object Voice {
 
     fun select(ctx: Context, m: SpeechModel) = Agent.prefs(ctx).edit().putString("speech_model", m.name).apply()
 
-    /** Erster Tipp: aufnehmen. Zweiter Tipp: stoppen, der erkannte Text landet in [text]. */
+    /** Erster Tipp: aufnehmen. Zweiter Tipp: stoppen, der erkannte Text landet in [text]. Während eines Modell-Downloads: abbrechen. */
     fun toggle(ctx: Context) {
         if (recording) { recording = false; return }
-        if (status != null) return // lädt oder erkennt gerade
+        if (status != null) { cancel = true; return } // lädt oder erkennt gerade
         val app = ctx.applicationContext
         status = "Bitte warten…" // sofort setzen: sperrt zweiten Tipp während Verbindungsaufbau
         WorkService.begin(app)
@@ -101,6 +102,8 @@ object Voice {
                 status = "Aufnahme läuft – zum Beenden erneut tippen"
                 val pcm = withContext(Dispatchers.IO) { record() }
                 if (pcm.size < RATE / 2) return@launch // unter 0,5 s: versehentlich getippt
+                // Anruf oder Mikrofonsperre: Android liefert lauter Nullen statt eines Fehlers
+                if (pcm.all { it == 0f }) throw IOException("Mikrofon ist gesperrt oder wird von einer anderen App benutzt")
                 status = "Erkenne Sprache…"
                 val heard = withContext(Dispatchers.Default) { recognize(app, model, pcm) }
                 text = "$text $heard".trim()
@@ -136,6 +139,12 @@ object Voice {
         val f = model.path(ctx)
         if (f.exists()) return false
         val tmp = File(f.path + ".part")
+        try { download(model, tmp) } catch (e: Exception) { tmp.delete(); throw e } // bis zu 500 MB nicht liegen lassen
+        if (!tmp.renameTo(f)) throw IOException("Modell konnte nicht gespeichert werden")
+        return true
+    }
+
+    private fun download(model: SpeechModel, tmp: File) {
         val c = URL(model.url).openConnection() as HttpURLConnection
         c.connectTimeout = 20_000
         c.readTimeout = 60_000
@@ -143,26 +152,23 @@ object Voice {
         val total = c.contentLengthLong.coerceAtLeast(1)
         val md = MessageDigest.getInstance("SHA-256")
         var done = 0L
+        cancel = false // ein Doppeltipp beim Start zählt nicht
         c.inputStream.use { input ->
             tmp.outputStream().use { out ->
                 val buf = ByteArray(64 * 1024)
                 while (true) {
+                    if (cancel) { c.disconnect(); throw IOException("Download abgebrochen") }
                     val r = input.read(buf)
                     if (r < 0) break
                     out.write(buf, 0, r)
                     md.update(buf, 0, r)
                     done += r
-                    status = "Lade ${model.title} (${total / 1_000_000} MB) … ${done * 100 / total} %"
+                    status = "Lade ${model.title} (${total / 1_000_000} MB) … ${done * 100 / total} % – zum Abbrechen erneut tippen"
                 }
             }
         }
         // Prüfsumme schützt den nativen Parser vor manipulierten oder abgeschnittenen Dateien
-        if (hex(md.digest()) != model.sha256) {
-            tmp.delete()
-            throw IOException("Modell beschädigt (Prüfsumme), bitte erneut versuchen")
-        }
-        if (!tmp.renameTo(f)) throw IOException("Modell konnte nicht gespeichert werden")
-        return true
+        if (hex(md.digest()) != model.sha256) throw IOException("Modell beschädigt (Prüfsumme), bitte erneut versuchen")
     }
 
     @SuppressLint("MissingPermission") // Berechtigung fragt die UI vor toggle() ab

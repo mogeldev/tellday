@@ -29,16 +29,6 @@ import kotlin.concurrent.thread
 class AgentToolsTest {
     private val app = RuntimeEnvironment.getApplication()
 
-    @Test
-    fun reminderIsScheduledBeforeStart() {
-        Store.load(File.createTempFile("remind", ".db").apply { delete() })
-        val start = LocalDateTime.now().plusHours(2).withSecond(0).withNano(0)
-        val e = Store.add("calendar", JSONObject().put("title", "Arzt").put("start", start.toString()).put("remind_min", 30))
-        Notify.sync(app)
-        val alarm = shadowOf(app.getSystemService(AlarmManager::class.java)).nextScheduledAlarm
-        assertEquals(eventMillis(e)!! - 30 * 60_000L, alarm!!.triggerAtMs)
-    }
-
     private val nm get() = shadowOf(app.getSystemService(NotificationManager::class.java))
     private fun alarm() = shadowOf(app.getSystemService(AlarmManager::class.java)).scheduledAlarms.singleOrNull()?.triggerAtMs
     private fun text(id: Int) = nm.getNotification(id)?.extras?.getString(Notification.EXTRA_TEXT)
@@ -67,28 +57,10 @@ class AgentToolsTest {
     @Test
     fun reasoningEffortIsSentOnlyWhenChosenAndKeptPerChat() {
         start()
-        val server = ServerSocket(0)
         val bodies = CopyOnWriteArrayList<String>()
-        thread(isDaemon = true) {
-            while (!server.isClosed) runCatching {
-                server.accept().use { s ->
-                    val input = s.getInputStream()
-                    val head = StringBuilder()
-                    while (!head.endsWith("\r\n\r\n")) head.append(input.read().toChar())
-                    val length = Regex("(?i)content-length: *(\\d+)").find(head)!!.groupValues[1].toInt()
-                    bodies.add(String(input.readNBytes(length)))
-                    val reply = """{"choices":[{"message":{"role":"assistant","content":"ok"}}]}"""
-                    s.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: ${reply.length}\r\nConnection: close\r\n\r\n$reply".toByteArray())
-                }
-            }
-        }
-        val p = Provider("1", "lokal", "http://127.0.0.1:${server.localPort}", "")
-        fun send(e: Effort) = Agent.request(p, "m", JSONArray(), e)
-        send(Effort.STANDARD)
-        send(Effort.HIGH)
-        server.close()
-        assertFalse(JSONObject(bodies[0]).has("reasoning_effort"))
-        assertEquals("high", JSONObject(bodies[1]).getString("reasoning_effort"))
+        val p = Provider("1", "lokal", llm(bodies, say("ok"), say("ok"), say("ok")), "")
+        for (e in listOf(Effort.STANDARD, Effort.OFF, Effort.HIGH)) Agent.request(p, "m", JSONArray(), e)
+        assertEquals(listOf("", "none", "high"), bodies.map { JSONObject(it).optString("reasoning_effort") })
 
         Agent.newChat()
         val chat = Agent.current!!
@@ -117,8 +89,11 @@ class AgentToolsTest {
         Store.update("tasks", task.getInt("id"), JSONObject().put("done", true)) // erledigt: keine Erinnerung mehr
         assertEquals(millis(now.plusDays(2)) - 86_400_000, alarm())
         Store.remove("calendar", series.getInt("id"))
-        Store.remove("calendar", late.getInt("id"))
+        val deleted = mutableListOf<Change>()
+        Store.record(deleted) { Store.remove("calendar", late.getInt("id")) }
         assertNull(alarm())
+        Store.undo(deleted) // Zurückgeholtes muss auch wieder erinnern
+        assertEquals(millis(now.plusDays(9)), alarm())
         assertEquals(0, nm.size())
     }
 
@@ -127,6 +102,7 @@ class AgentToolsTest {
         start()
         val now = LocalDateTime.now().withNano(0)
         fun event(title: String, start: LocalDateTime, min: Int?) = Store.add("calendar", JSONObject().put("title", title).put("start", "$start").put("remind_min", min)).getInt("id")
+        lastSync(now.minusHours(5)) // der letzte Wecker ist länger her
         val missed = event("verpasst", now.plusHours(1), 120)
         val running = event("läuft gerade", now.minusMinutes(30), 10)
         val over = event("vorbei", now.minusHours(3), 10)
@@ -142,6 +118,47 @@ class AgentToolsTest {
         app.getSystemService(NotificationManager::class.java).cancelAll()
         for (action in listOf(Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_TIMEZONE_CHANGED, null)) AlarmReceiver().onReceive(app, Intent(action))
         assertEquals(0, nm.size())
+    }
+
+    @Test
+    fun travellingEastDoesNotSwallowReminders() {
+        val home = java.util.TimeZone.getDefault()
+        try {
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Europe/Berlin"))
+            start()
+            // In einer Stunde fällig, nach dem Flug in den Osten (zwei bis drei Stunden später) also schon vorbei
+            val at = LocalDateTime.now().plusHours(1)
+            val task = Store.add("tasks", JSONObject().put("title", "Tablette").put("remind_at", "$at")).getInt("id")
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Asia/Dubai"))
+            AlarmReceiver().onReceive(app, Intent(Intent.ACTION_TIMEZONE_CHANGED))
+            assertEquals("Aufgabe", text(task))
+        } finally {
+            java.util.TimeZone.setDefault(home)
+        }
+    }
+
+    @Test
+    fun widgetFitsItsHeightAndTurnsThePageAtMidnight() {
+        start()
+        val manager = android.appwidget.AppWidgetManager.getInstance(app)
+        val widgets = shadowOf(manager)
+        val id = widgets.createWidget(TodayWidget::class.java, R.layout.widget_today)
+        fun lines() = widgets.getViewFor(id).findViewById<android.view.ViewGroup>(R.id.lines).let { v -> (0 until v.childCount).map { "${(v.getChildAt(it) as android.widget.TextView).text}" } }
+        fun height(dp: Int) = manager.updateAppWidgetOptions(id, android.os.Bundle().apply { putInt(android.appwidget.AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, dp) })
+        Notify.sync(app)
+        assertEquals(millis(LocalDate.now().plusDays(1).atStartOfDay()), alarm())
+        Store.onChange = {} // ab hier zeichnet nur noch der Wecker neu
+        for (n in 1..9) Store.add("tasks", JSONObject().put("title", "$n").put("due", "${LocalDate.now()}"))
+        height(220)
+        AlarmReceiver().onReceive(app, Intent())
+        assertEquals((1..6).map { "☐  $it" } + "+ 3 weitere", lines())
+        height(85)
+        TodayWidget.update(app)
+        assertEquals(listOf("☐  1 (+8)"), lines())
+        app.resources.configuration.fontScale = 1.5f // größere Schrift: weniger Zeilen, aber keine abgeschnitten
+        height(220)
+        TodayWidget.update(app)
+        assertEquals((1..3).map { "☐  $it" } + "+ 6 weitere", lines())
     }
 
     @Test
@@ -172,12 +189,15 @@ class AgentToolsTest {
         WorkService.begin(app)
         assertEquals(WorkService::class.java.name, shadowOf(app).nextStartedService.component!!.className)
         val service = start()
+        val awake = org.robolectric.shadows.ShadowPowerManager.getLatestWakeLock()
+        assertTrue(awake.isHeld) // sonst schläft der Prozessor bei ausgeschaltetem Bildschirm ein
         WorkService.begin(app) // zweiter Chat
         assertNull(shadowOf(app).nextStartedService)
         WorkService.end()
         assertFalse(shadowOf(service).isStoppedBySelf)
         WorkService.end()
         assertTrue(shadowOf(service).isStoppedBySelf)
+        assertFalse(awake.isHeld)
     }
 
     @Test
@@ -190,7 +210,7 @@ class AgentToolsTest {
     }
 
     /** Mini-LLM-Server: beantwortet Anfragen der Reihe nach mit (Status, Body) und merkt sich die Anfragen. */
-    private fun llm(requests: MutableList<String>, vararg replies: Pair<Int, String>): String {
+    private fun llm(requests: MutableList<String>, vararg replies: Pair<Int, String>, header: String = ""): String {
         val server = ServerSocket(0)
         thread(isDaemon = true) {
             for ((status, body) in replies) server.accept().use { s ->
@@ -200,7 +220,7 @@ class AgentToolsTest {
                 val length = Regex("(?i)content-length: (\\d+)").find(head)?.groupValues?.get(1)?.toInt()
                 requests += if (length == null) head.toString() else String(input.readNBytes(length)) // GET: der Kopf
                 val bytes = body.toByteArray()
-                s.getOutputStream().write("HTTP/1.1 $status X\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray() + bytes)
+                s.getOutputStream().write("HTTP/1.1 $status X\r\n${header}Content-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray() + bytes)
             }
         }
         return "http://127.0.0.1:${server.localPort}"
@@ -258,7 +278,52 @@ class AgentToolsTest {
         chat.history.add(message("neu"))
         chat.save()
         assertTrue(f.readText().endsWith("kaputt"))
-        assertNotNull(chat.error)
+        assertTrue(chat.error!!.startsWith("Chat nicht gespeichert")) // unter Windows ersetzt AtomicFile im Test nie eine Datei, der Inhalt allein beweist nichts
+    }
+
+    @Test
+    fun questionAndAnswerAreSavedOnTheirOwn() {
+        newChat()
+        val f = File.createTempFile("chat", ".json").apply { delete() }
+        val chat = Chat(f)
+        val saved = CopyOnWriteArrayList<String>()
+        // Bei jeder Anfrage: Stand merken und Datei löschen, denn unter Windows ersetzt AtomicFile im Test keine vorhandene
+        val requests = object : ArrayList<String>() { override fun add(element: String) = f.run { saved += if (exists()) readText() else ""; delete() } }
+        use(chat, llm(requests, calls("list_exercises" to "{}"), say("Antwort")))
+        await(chat.send(app, "Frage"))
+        assertTrue(saved[0].contains("Frage")) // schon vor der ersten Anfrage
+        assertTrue(saved[1].contains("Kniebeuge")) // jeder fertige Durchlauf
+        assertEquals("Antwort", Chat(f).apply { readHead(); open() }.history.last().getString("content"))
+    }
+
+    @Test
+    fun theDraftOfANewChatStaysReachable() {
+        start()
+        Agent.newChat()
+        val new = Agent.current!!
+        Agent.rememberModel(app, Model("p", "gerade gewählt", 0))
+        Agent.newChat()
+        assertSame(new, Agent.current) // der Entwurf hängt an diesem Chat
+        assertEquals("gerade gewählt", new.model!!.id)
+        new.save()
+        assertFalse(new in Agent.chats) // ohne Nachricht kein leerer Eintrag „Ohne Titel“
+        new.history.add(message("Hallo"))
+        Agent.newChat()
+        assertNotSame(new, Agent.current)
+    }
+
+    @Test
+    fun aDamagedSpeechModelIsThrownAway() {
+        val m = SpeechModel.BASE
+        val url = SpeechModel::class.java.getDeclaredField("url").apply { isAccessible = true }
+        val real = m.url
+        url.set(m, llm(CopyOnWriteArrayList(), 200 to "kein Modell"))
+        try {
+            Voice.toggle(app)
+            while (Voice.status != null) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(5) }
+        } finally { url.set(m, real) }
+        assertTrue(org.robolectric.shadows.ShadowToast.getTextOfLatestToast().contains("beschädigt"))
+        assertEquals(emptyList<String>(), app.noBackupFilesDir.list()!!.filter { "gguf" in it }) // auch kein halber Download
     }
 
     private fun await(job: Job) {
@@ -293,8 +358,6 @@ class AgentToolsTest {
 
     @Test
     fun eachChatUsesItsOwnModelAndCanSwitchProvider() {
-        Store.onChange = {}
-        Store.load(File.createTempFile("switch", ".db").apply { delete() })
         val a = CopyOnWriteArrayList<String>()
         val b = CopyOnWriteArrayList<String>()
         // Anbieter A schickt Zusatzfelder mit, die B ablehnen würde
@@ -348,6 +411,7 @@ class AgentToolsTest {
         use(chat, "http://127.0.0.1:${silent.localPort}")
         val job = chat.send(app, "Hallo")
         while (!chat.busy || chat.history.isEmpty()) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(5) }
+        assertNotNull(shadowOf(app).nextStartedService) // hält die App im Hintergrund am Leben
         Thread.sleep(300)
         val began = System.nanoTime()
         chat.stop()
@@ -389,6 +453,90 @@ class AgentToolsTest {
     }
 
     @Test
+    fun aModelThatNeverStopsIsCutOff() {
+        val chat = newChat()
+        val requests = CopyOnWriteArrayList<String>()
+        use(chat, llm(requests, *Array(50) { calls("list_exercises" to "{}") }, say("Ende")))
+        await(chat.send(app, "Los"))
+        assertEquals(50, requests.size)
+        assertEquals("Abgebrochen nach 50 Schritten", chat.error)
+        assertComplete(chat)
+    }
+
+    @Test
+    fun aDoubleTapSendsOnlyOnce() {
+        val chat = newChat()
+        val requests = CopyOnWriteArrayList<String>()
+        use(chat, llm(requests, calls("add_item" to """{"kind":"shopping","item":{"name":"Milch"}}"""), say("Erledigt"), say("zu viel")))
+        val first = chat.send(app, "Milch")
+        assertSame(first, chat.send(app, ""))
+        await(first)
+        assertEquals(2, requests.size)
+        assertEquals(listOf("user", "assistant", "tool", "assistant"), chat.history.map { it.getString("role") })
+    }
+
+    @Test
+    fun textSurvivesAnUnreadableImage() {
+        val chat = newChat()
+        await(chat.send(app, "Was ist das?", android.net.Uri.parse("content://weg/1")))
+        assertTrue(chat.error!!.startsWith("Fehler"))
+        assertEquals("[Bild] Was ist das?", chat.history.single().getString("content"))
+    }
+
+    @Test
+    fun aFailureInTheBackgroundIsReported() {
+        val chat = newChat()
+        val titles = { nm.allNotifications.map { it.extras.getString(Notification.EXTRA_TITLE) } }
+        use(chat, llm(CopyOnWriteArrayList(), say("ok"), 503 to "überlastet"))
+        await(chat.send(app, "Zahnarzt eintragen"))
+        assertEquals(emptyList<String>(), titles())
+        await(chat.send(app, "Und Friseur"))
+        assertEquals(listOf("Zahnarzt eintragen"), titles())
+    }
+
+    @Test
+    fun providerErrorsAreShownAndHalfAnswersMarked() {
+        fun error(body: String): String {
+            val chat = newChat()
+            val requests = CopyOnWriteArrayList<String>()
+            use(chat, llm(requests, 200 to body, say("zu viel")))
+            await(chat.send(app, "Hallo"))
+            assertEquals(1, requests.size)
+            assertEquals("user", chat.history.last().getString("role"))
+            return chat.error!!
+        }
+        assertTrue(error("""{"error":{"code":429,"message":"Rate limit exceeded"}}""").contains("Rate limit exceeded"))
+        assertTrue(error("""{"choices":[{"error":{"message":"Provider weg"},"message":{"content":"halb"}}]}""").contains("Provider weg"))
+        assertTrue(error("<!DOCTYPE html>").contains("Base-URL"))
+        assertTrue(error("{}").contains("Base-URL"))
+        // Halbes JSON nicht ausführen und nicht 50-mal versuchen
+        assertTrue(error("""{"choices":[{"finish_reason":"length","message":{"tool_calls":[{"id":"c","function":{"name":"create_file","arguments":"{\"filen"}}]}}]}""").contains("abgeschnitten"))
+
+        val url = llm(CopyOnWriteArrayList(), 200 to """{"choices":[{"finish_reason":"length","message":{"content":"Es war einmal"}}]}""", 200 to """{"error":"Unexpected endpoint"}""")
+        val p = Provider("p", "", url, "")
+        assertEquals("Es war einmal … (vom Anbieter abgeschnitten)", Agent.request(p, "m", JSONArray(), Effort.STANDARD).getString("content"))
+        assertTrue(assertThrows(java.io.IOException::class.java) { Agent.models(p) }.message!!.contains("Unexpected endpoint"))
+    }
+
+    @Test
+    fun theModelLearnsWhenAReminderWillNotCome() {
+        val chat = newChat()
+        fun add(kind: String, item: String) = Agent.runTool(app, "add_item", """{"kind":"$kind","item":{"title":"x",$item}}""", chat)
+        val now = LocalDateTime.now().withNano(0)
+        assertTrue(add("tasks", """"remind_at":"${now.minusHours(1)}"""").contains("schon vorbei"))
+        assertTrue(add("calendar", """"start":"${now.plusHours(1)}","remind_min":120""").contains("schon vorbei"))
+        assertFalse(add("tasks", """"remind_at":"${now.plusHours(1)}"""").contains("schon vorbei"))
+        assertFalse(add("tasks", """"remind_at":"$now"""").contains("schon vorbei")) // kommt sofort
+        assertFalse(add("calendar", """"start":"${now.minusDays(9)}","remind_min":5,"repeat":"weekly"""").contains("schon vorbei"))
+        // Felder, die bei dieser Liste nichts bewirken
+        assertTrue(add("calendar", """"start":"$now","remind_at":"$now"""").startsWith("Fehler"))
+        assertTrue(add("tasks", """"remind_min":5""").startsWith("Fehler"))
+        assertTrue(add("tasks", """"repeat":"daily"""").startsWith("Fehler"))
+        assertFalse(add("tasks", """"repeat":null""").startsWith("Fehler"))
+        assertEquals(1, JSONArray(Agent.runTool(app, "list_items", """{"kind":"calendar","query":"WEEKLY"}""", chat)).length()) // Suchwort
+    }
+
+    @Test
     fun memoryAndCalendarRangesReachTheModel() {
         val chat = newChat()
         assertFalse(Agent.system().getString("content").contains("Dein Gedächtnis"))
@@ -415,7 +563,7 @@ class AgentToolsTest {
         use(chat, llm(
             requests, reply("""{"content":"ohne Rolle"}"""),
             reply("""{"role":"assistant","content":[{"type":"thinking","thinking":[]},{"type":"text","text":"in "},{"type":"text","text":"Teilen"}]}"""),
-            reply("""{"role":"assistant","content":null}"""),
+            reply("""{"role":"assistant","content":null}"""), reply("""{"tool_calls":[{"id":"x"}]}"""),
         ))
         for (expected in listOf("ohne Rolle", "in Teilen")) {
             await(chat.send(app, "Hallo"))
@@ -426,15 +574,21 @@ class AgentToolsTest {
         await(chat.send(app, "Hallo"))
         assertTrue(chat.error!!.contains("keinen Text"))
         assertEquals("user", chat.history.last().getString("role"))
+        await(chat.retry(app)) // kaputter tool_call: Der halbe Durchlauf muss weg, sonst lehnt der Anbieter jede weitere Anfrage ab
+        assertEquals("user", chat.history.last().getString("role"))
         val day = LocalDate.now().dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.GERMAN)
-        assertTrue(requests[0].contains("Jetzt ist $day, ${LocalDate.now()}T"))
+        // Die Uhrzeit steht hinten: Alles davor bleibt gleich und kommt beim Anbieter aus dem Cache
+        val messages = JSONObject(requests[1]).getJSONArray("messages")
+        assertTrue(messages.getJSONObject(messages.length() - 1).getString("content").contains("Jetzt ist $day, ${LocalDate.now()}T"))
+        assertEquals("Hallo", messages.getJSONObject(1).getString("content"))
+        assertFalse(chat.history.toString().contains("Jetzt ist"))
     }
 
     @Test
     fun modelsComeFromTheProviderWithTheirContext() {
         val requests = CopyOnWriteArrayList<String>()
-        val url = llm(requests, 200 to """{"data":[{"id":"gross","context_length":2000000},{"id":"Alt"},{"id":"klein","max_model_len":8192}]}""", 200 to """[{"id":"x"}]""")
-        assertEquals(listOf(Model("p", "Alt", 0), Model("p", "gross", 2_000_000), Model("p", "klein", 8192)), Agent.models(Provider("p", "", "$url/", "test")))
+        val url = llm(requests, 200 to """{"data":[{"id":"gross","context_length":2000000},{"id":"Alt"},{"id":"klein","max_model_len":8192},{"id":"mistral","max_context_length":131072}]}""", 200 to """[{"id":"x"}]""")
+        assertEquals(listOf(Model("p", "Alt", 0), Model("p", "gross", 2_000_000), Model("p", "klein", 8192), Model("p", "mistral", 131_072)), Agent.models(Provider("p", "", "$url/", "test")))
         assertTrue(requests[0], requests[0].startsWith("GET /models ") && requests[0].contains("Authorization: Bearer test", ignoreCase = true))
         assertEquals(listOf(Model("p", "x", 0)), Agent.models(Provider("p", "", url, ""))) // manche Anbieter liefern nur die Liste
         assertEquals(MAX_CONTEXT, newChat().apply { choose(app, Model("p", "gross", 2_000_000)) }.modelLimit)
@@ -445,11 +599,11 @@ class AgentToolsTest {
         val chat = newChat()
         repeat(30) {
             chat.history.add(message("Frage$it. " + "x".repeat(1500)))
-            chat.history.add(JSONObject().put("role", "assistant").put("content", "y".repeat(1500)))
+            chat.history.add(JSONObject().put("role", "assistant").put("content", "y")) // kurz: so fiele ein Schnitt mitten in der Runde auf
         }
         val requests = CopyOnWriteArrayList<String>()
         val ok = 200 to """{"choices":[{"message":{"role":"assistant","content":"ok"}}]}"""
-        use(chat, llm(requests, ok, ok, ok, ok))
+        use(chat, llm(requests, ok, ok, ok, ok, ok))
         fun sent(text: String): List<JSONObject> {
             await(chat.send(app, text))
             assertNull(chat.error)
@@ -460,40 +614,44 @@ class AgentToolsTest {
 
         chat.context = 8_000
         val few = sent("wenig")
-        assertTrue("${few.size}", few.size in 3..15)
+        assertTrue("${few.size}", few.size in 3..25)
         assertEquals("user", few.first().getString("role")) // nur ganze Runden
-        assertEquals("wenig", few.last().getString("content"))
+        assertTrue(few.last().getString("content").startsWith("wenig\n"))
+        // Ein Foto zählt pauschal, nicht nach seiner Dateigröße: sonst vergäße die KI mit jedem Bild den ganzen Chat
+        chat.context = 32_000
+        chat.history.add(JSONObject().put("role", "user").put("content", JSONArray().put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", "data:image/jpeg;base64," + "A".repeat(300_000))))))
+        chat.history.add(JSONObject().put("role", "assistant").put("content", "Schön"))
+        assertTrue(sent("mit Foto").size > 60)
 
         chat.context = MAX_CONTEXT // das Modell kann weniger als eingestellt
         chat.choose(app, Model("p", "klein", 8_000))
-        assertTrue(sent("Modellgrenze").size in 3..15)
-        assertEquals("z".repeat(90_000), sent("z".repeat(90_000)).single().getString("content")) // die letzte Runde geht immer mit
+        assertTrue(sent("Modellgrenze").size in 3..25)
+        assertTrue(sent("z".repeat(90_000)).single().getString("content").startsWith("z".repeat(90_000))) // die letzte Runde geht immer mit
     }
 
     @Test
     fun failedRoundKeepsFinishedToolCallsAndDropsOldImages() {
-        Store.onChange = {}
-        Store.load(File.createTempFile("send", ".db").apply { delete() })
         val chat = newChat()
         repeat(3) {
             val image = JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", "data:image/jpeg;base64,AAAA"))
             chat.history.add(JSONObject().put("role", "user").put("content", JSONArray().put(JSONObject().put("type", "text").put("text", "Foto $it")).put(image)))
         }
-        val call = """{"choices":[{"message":{"role":"assistant","content":null,"tool_calls":[{"id":"c1","type":"function",
-            "function":{"name":"add_item","arguments":"{\"kind\":\"shopping\",\"item\":{\"name\":\"Milch\"}}"}}]}}]}"""
-        val done = """{"choices":[{"message":{"role":"assistant","content":"Steht schon drauf."}}]}"""
         val requests = CopyOnWriteArrayList<String>()
-        use(chat, llm(requests, 200 to call, 500 to "kaputt", 200 to done))
+        use(chat, llm(requests, calls("add_item" to """{"kind":"shopping","item":{"name":"Milch"}}"""), 500 to "kaputt", say("Steht schon drauf.")))
 
         await(chat.send(app, "Milch auf die Liste"))
         assertTrue(chat.error!!.contains("500"))
         assertEquals(1, Store.list("shopping").size)
-        assertEquals(listOf("user", "user", "user", "user", "assistant", "tool"), chat.history.map { it.getString("role") })
+        // Die letzte Frage blieb ohne Antwort: Eine Lücke dazwischen, weil manche Server abwechselnde Rollen verlangen, und ihr Bild ist weg
+        assertEquals(listOf("user", "user", "user", "assistant", "user", "assistant", "tool"), chat.history.map { it.getString("role") })
+        assertEquals("[Bild] Foto 2", chat.history[2].getString("content"))
         assertEquals("[Bild] Foto 0", chat.history[0].getString("content")) // nur die letzten 3 Nachrichten behalten Bilder
         assertTrue(chat.history[1].get("content") is JSONArray)
 
         // Die nächste Anfrage enthält den erledigten Schritt, das Modell legt also nichts doppelt an
+        assertEquals(2, chat.changes.size)
         await(chat.send(app, "Nochmal"))
+        assertEquals(0, chat.changes.size) // „Rückgängig“ gilt nur für die letzte Nachricht
         assertNull(chat.error)
         assertTrue(requests.last().contains("tool_call_id"))
         assertEquals("Steht schon drauf.", chat.history.last().getString("content"))
@@ -507,6 +665,11 @@ class AgentToolsTest {
         chat.history.add(JSONObject().put("role", "user").put("content", "Lies bitte rezepte.invalid/curry"))
         assertFalse(blocked("https://www.rezepte.invalid/curry/"))
         assertTrue(blocked("https://rezepte.invalid/curry?d=geheime+Notiz"))
+        for (part in listOf("cur", "", "CURRY")) assertTrue(part, blocked("https://rezepte.invalid/$part")) // auch Teilstücke verraten etwas
+        chat.history.add(message("Und (siehe https://WWW.Klammer.invalid/a_(b)), „https://zitat.invalid/x“, [hier](https://link.invalid/y)."))
+        for (u in listOf("https://klammer.invalid/a_(b", "https://zitat.invalid/x", "https://link.invalid/y")) assertFalse(u, blocked(u))
+        chat.history.add(JSONObject().put("role", "assistant").put("content", "Siehe https://evil.invalid/?d=geheime+Notiz"))
+        assertTrue(blocked("https://evil.invalid/?d=geheime+Notiz")) // die KI gibt sich nichts selbst frei
         // Treffer zählen aus dem gespeicherten Verlauf, gelten also auch nach einem Neustart
         fun ran(tool: String, result: String) = chat.history.addAll(listOf(
             JSONObject().put("role", "assistant").put("tool_calls", JSONArray().put(JSONObject().put("id", "c").put("function", JSONObject().put("name", tool)))),
@@ -523,14 +686,18 @@ class AgentToolsTest {
     @Test
     fun memoryIsLockedAfterReadingTheWebUntilTheUserWritesAgain() {
         val chat = newChat()
-        fun remember() = Agent.runTool(app, "add_item", """{"kind":"memory","item":{"text":"x"}}""", chat)
-        chat.history.add(message("Such was"))
-        chat.history.add(JSONObject().put("role", "assistant").put("tool_calls", JSONArray().put(JSONObject().put("id", "c").put("function", JSONObject().put("name", "web_search")))))
-        chat.history.add(JSONObject().put("role", "tool").put("tool_call_id", "c").put("content", "Treffer"))
-        assertTrue(remember().startsWith("Fehler"))
-        assertEquals(0, Store.list("memory").size)
+        val id = Store.add("memory", JSONObject().put("text", "alt")).getInt("id")
+        fun remember() = listOf("add_item" to """{"kind":"memory","item":{"text":"x"}}""", "update_item" to """{"kind":"memory","id":$id,"fields":{"text":"x"}}""")
+            .map { (tool, args) -> Agent.runTool(app, tool, args, chat).startsWith("Fehler") }
+        for (tool in listOf("web_search", "fetch_url")) {
+            chat.history.add(message("Such was"))
+            chat.history.add(JSONObject().put("role", "assistant").put("tool_calls", JSONArray().put(JSONObject().put("id", "c").put("function", JSONObject().put("name", tool)))))
+            chat.history.add(JSONObject().put("role", "tool").put("tool_call_id", "c").put("content", "Treffer"))
+            assertEquals(tool, listOf(true, true), remember())
+        }
+        assertEquals("alt", Store.list("memory").single().getString("text"))
         chat.history.add(message("Merk dir x"))
-        assertFalse(remember().startsWith("Fehler"))
+        assertEquals(listOf(false, false), remember())
     }
 
     @Test
@@ -545,7 +712,6 @@ class AgentToolsTest {
 
     @Test
     fun toolErrorsGoBackToTheModelInsteadOfCrashing() {
-        Store.load(File.createTempFile("tools", ".db").apply { delete() })
         assertTrue(Agent.runTool(app, "add_item", "{kaputt", newChat()).startsWith("Fehler"))
         // remind_min als Text würde später die Kalender-Anzeige crashen
         val bad = """{"kind":"calendar","item":{"title":"x","start":"2026-12-24T09:00","remind_min":"1 Stunde"}}"""
@@ -580,8 +746,33 @@ class AgentToolsTest {
     }
 
     @Test
+    fun fetchReadsPagesButNeverReachesTheLocalNetwork() {
+        fun blocked(url: String) = assertThrows(IllegalArgumentException::class.java) { fetch(url) }
+        blocked(llm(CopyOnWriteArrayList(), 200 to "geheim"))
+        /** Der Testserver spielt Proxy und antwortet so auch für öffentliche Adressen. */
+        fun viaProxy(url: String, block: () -> Unit) {
+            System.setProperty("http.proxyHost", "127.0.0.1")
+            System.setProperty("http.proxyPort", "${URL(url).port}")
+            try { block() } finally { System.clearProperty("http.proxyHost"); System.clearProperty("http.proxyPort") }
+        }
+        val requests = CopyOnWriteArrayList<String>()
+        viaProxy(llm(requests, 302 to "", 200 to "Router", header = "Location: http://192.168.178.1/\r\n")) { blocked("http://9.9.9.9/") }
+        assertEquals(1, requests.size) // der Router wurde nie gefragt
+        val page = "<script>x</script ><p>Hallo</p>\n<STYLE a='b'>y</STYLE><b>Welt</b> " + "x".repeat(20_000)
+        viaProxy(llm(requests, 200 to page, 200 to "Text" + "<script".repeat(100_000), 200 to "Text" + "<script>".repeat(100_000))) {
+            val read = fetch("http://9.9.9.9/")
+            assertTrue(read.take(60), read.startsWith("Webseite http://9.9.9.9/:\nHallo Welt x") && read.length < 8_100)
+            assertTrue(webLinks(read).single().read)
+            // Präparierte Seiten lasteten das Handy sonst minutenlang aus
+            val began = System.nanoTime()
+            repeat(2) { assertTrue(fetch("http://9.9.9.9/").startsWith("Webseite http://9.9.9.9/:\nText")) }
+            assertTrue(System.nanoTime() - began < 5_000_000_000)
+        }
+    }
+
+    @Test
     fun fetchBlocksLocalNetwork() {
-        for (u in listOf("http://127.0.0.1/", "http://192.168.178.1/", "http://10.0.0.1/", "http://169.254.1.1/", "http://100.64.0.1/", "http://100.127.255.254/", "http://[fd00::1]/", "http://[::1]/")) {
+        for (u in listOf("http://127.0.0.1/", "http://0.0.0.0/", "http://192.168.178.1/", "http://10.0.0.1/", "http://169.254.1.1/", "http://100.64.0.1/", "http://100.127.255.254/", "http://[fd00::1]/", "http://[::1]/")) {
             assertThrows(u, IllegalArgumentException::class.java) { requirePublic(URL(u)) }
         }
         // öffentliche Adressen gehen durch, auch direkt neben 100.64.0.0/10

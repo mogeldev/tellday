@@ -30,13 +30,25 @@ android {
         }
     }
     // Derselbe Schlüssel wie der Debug-Build: Updates lassen sich über die vorhandene App installieren
-    buildTypes { release { signingConfig = signingConfigs.getByName("debug") } }
+    buildTypes {
+        release {
+            signingConfig = signingConfigs.getByName("debug")
+            // Ungenutzten Bibliothekscode weglassen: macht zwei Drittel der APK aus
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+        }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
+    testOptions.unitTests {
+        isIncludeAndroidResources = true // Oberfläche und Widget im Test
+        all { it.systemProperty("java.io.tmpdir", it.temporaryDir.path) } // Testdateien nach build/ statt in den Temp-Ordner des PCs
+    }
     packaging { jniLibs.useLegacyPackaging = true } // Bibliotheken entpacken: ggml sucht seine CPU-Varianten in einem Ordner
 }
 

@@ -61,11 +61,11 @@ Der Chat-Tab ist die Zentrale: Alles, was die anderen Tabs können, kann der Age
 
 **Bedienung**
 
-- Nachricht unten eingeben und auf den Pfeil tippen. Während der Agent arbeitet, läuft ein Fortschrittsbalken und Senden ist gesperrt. Du kannst die App dabei verlassen oder den Bildschirm ausschalten. Dauert es länger, zeigt Android so lange „Tellday arbeitet …“ an.
+- Nachricht unten eingeben und auf den Pfeil tippen. Während der Agent arbeitet, läuft ein Fortschrittsbalken und Senden ist gesperrt. Du kannst die App dabei verlassen oder den Bildschirm ausschalten. Dauert es länger, zeigt Android so lange „Tellday arbeitet …“ an. Klappt es nicht, während du die App nicht offen hast, bekommst du eine Benachrichtigung.
 - Ein angefangener Text bleibt stehen, wenn du den Tab wechselst.
 - **Diktieren:** Auf das Mikrofon neben ⊕ tippen, sprechen, erneut tippen. Der erkannte Text wird ans Eingabefeld angehängt und kann vor dem Senden korrigiert werden. Siehe [Spracheingabe](#spracheingabe).
 - **Bild mitschicken:** Auf **⊕** links neben dem Eingabefeld tippen und ein Bild wählen. Über dem Eingabefeld erscheint „Bild angehängt“, mit ✕ lässt es sich wieder entfernen. Text dazu ist optional. Das Bild erscheint danach in deiner Nachricht. Siehe [Bilder](#bilder).
-- Werkzeugaufrufe des Agenten erscheinen als kleine graue Zeilen (z. B. `⚙ add_item`, `⚙ web_search`). So ist nachvollziehbar, was er getan hat.
+- Werkzeugaufrufe des Agenten erscheinen als kleine graue Zeilen (z. B. `⚙ add_item`, `⚙ web_search`). So ist nachvollziehbar, was er getan hat. Hat etwas nicht geklappt, steht der Grund rot darunter.
 - Antworten werden mit Markdown formatiert: Überschriften, Listen, **fett**, *kursiv*, `Code`, Codeblöcke und Links. Links lassen sich antippen. Stammt die Adresse weder aus der Suche noch von dir, steht sie ausgeschrieben dahinter.
 - Antworttext lässt sich durch langes Drücken markieren und kopieren.
 - Hat der Agent im Web gesucht, stehen unter seiner Antwort die Seiten **„Aus dem Web“**: zuerst die, die er gelesen hat, dann weitere Treffer. Antippen öffnet sie im Browser deines Handys. Auch Adressen im Antworttext lassen sich antippen.
@@ -108,7 +108,7 @@ Unter dem Titel des Chats steht das Modell, das er benutzt. Antippen zeigt die M
 **Mehrere Chats**
 
 - **Neuer Chat:** **+** oben rechts. Der bisherige Chat bleibt gespeichert.
-- **Chat wechseln:** **☰** oben links antippen (oder vom linken Rand wischen) und einen Chat wählen. Der zuletzt benutzte steht oben.
+- **Chat wechseln:** **☰** oben links antippen (oder im Chat nach rechts wischen) und einen Chat wählen. Der zuletzt benutzte steht oben.
 - **Umbenennen oder löschen:** Menü **⋮** im geöffneten Chat, sobald der Agent fertig ist. Ohne eigenen Namen heißt ein Chat wie der Anfang deiner ersten Nachricht. Löschen entfernt nur den Chat, nicht deine Listen, Termine oder Notizen.
 - Jeder Chat hat seinen eigenen Verlauf und weiß nichts von den anderen. Auf deine Listen und das Gedächtnis greifen alle gemeinsam zu.
 - Arbeitet der Agent in einem Chat noch, kannst du in einem anderen weiterschreiben. In der Liste dreht sich dort so lange ein Kreis.
@@ -127,11 +127,11 @@ Wie viel vom Verlauf die KI sieht, stellst du für jeden Chat einzeln ein: **⋮
 
 **Denkaufwand (Reasoning Effort)**
 
-Unter **⋮ → Denkaufwand** stellst du für jeden Chat ein, wie lange die KI vor der Antwort nachdenkt: *Standard*, *Niedrig*, *Mittel* oder *Hoch*. Neue Chats übernehmen die letzte Wahl.
+Unter **⋮ → Denkaufwand** stellst du für jeden Chat ein, wie lange die KI vor der Antwort nachdenkt: *Standard*, *Aus*, *Niedrig*, *Mittel* oder *Hoch*. Neue Chats übernehmen die letzte Wahl.
 
 - *Standard* schickt nichts mit, das Modell entscheidet selbst.
 - Mehr Denkaufwand dauert länger und kostet mehr.
-- Nicht jedes Modell unterstützt die Einstellung. Meldet der Anbieter dann `Fehler: HTTP 400`, stelle wieder *Standard* ein.
+- Nicht jedes Modell unterstützt die Einstellung. Meldet der Anbieter dann `Fehler: HTTP 400`, stelle wieder *Standard* ein. Neuere OpenAI-Modelle (z. B. `gpt-6-luna`) brauchen dagegen *Aus*.
 
 **Fehler**
 
@@ -158,7 +158,7 @@ Die Spracherkennung läuft **komplett auf dem Gerät**, ohne Internet und ohne C
 **Erster Gebrauch**
 
 1. Mikrofon antippen und die Mikrofon-Berechtigung erlauben.
-2. Die App lädt einmalig das gewählte Sprachmodell (ohne Auswahl Whisper base, **85 MB**). Über dem Eingabefeld steht „Lade … %“. Am besten im WLAN. Du kannst die App dabei verlassen. Danach ist kein Internet mehr nötig, und du tippst zum Diktieren noch einmal auf das Mikrofon.
+2. Die App lädt einmalig das gewählte Sprachmodell (ohne Auswahl Whisper base, **85 MB**). Über dem Eingabefeld steht „Lade … %“. Am besten im WLAN. Du kannst die App dabei verlassen. Noch ein Tipp auf das Mikrofon bricht den Download ab. Danach ist kein Internet mehr nötig, und du tippst zum Diktieren noch einmal auf das Mikrofon.
 3. Das Modell wird nach dem Download per Prüfsumme kontrolliert. Ist es beschädigt, wird es verworfen. Einfach erneut tippen.
 
 **Sprachmodell wählen**
@@ -197,7 +197,7 @@ Der Agent kann Bilder lesen, z. B. Fotos von Einkaufszetteln, Rezepten, Training
 
 - Ein Bild pro Nachricht. Die Auswahl läuft über den Foto-Picker von Android, die App braucht keinen Zugriff auf die ganze Galerie.
 - Das Bild wird vor dem Senden auf höchstens 1024 Pixel (längste Seite) verkleinert. Sehr kleine Schrift kann dadurch unleserlich werden: Dann nur den relevanten Ausschnitt fotografieren.
-- Das eingestellte Modell muss Bilder verstehen (Vision), z. B. `gpt-4o-mini`. Kann es das nicht, kommt meist `Fehler: HTTP 400`.
+- Das eingestellte Modell muss Bilder verstehen (Vision), z. B. `gpt-6-luna`. Kann es das nicht, kommt meist `Fehler: HTTP 400`.
 - Nur die Bilder deiner letzten 3 Nachrichten bleiben im Chat. Ältere werden durch „[Bild]“ ersetzt. Löschst du den Chat, sind auch seine Bilder weg.
 
 Beispiele:
@@ -261,14 +261,14 @@ Der Agent kann auch Übungen außerhalb des Katalogs eintragen (z. B. „Hip Thr
   - *Titel* (Pflicht)
   - *Datum* und *Uhrzeit*: antippen und auswählen
   - *Wiederholung*: täglich, wöchentlich, alle 2 Wochen, monatlich oder jährlich. *Letzter Tag* ist optional, ohne ihn läuft die Serie weiter.
-  - *Erinnerung*: Minuten vorher. **Leer = keine Erinnerung**, `0` = zur Startzeit.
+  - *Erinnerung*: Minuten vorher. **Leer = keine Erinnerung**, `0` = zur Startzeit. Liegt der Zeitpunkt schon in der Vergangenheit, warnt der Dialog.
   - *Notiz* (optional)
 - **Bearbeiten:** Termin antippen. Auch das Datum lässt sich ändern, der Termin wandert dann auf den neuen Tag.
 - **Löschen:** Mülleimer rechts. Eine bereits geplante Erinnerung kommt danach nicht mehr.
 - **Wiederkehrende Termine** erkennst du am ↻. Beim Löschen fragt die App: *Nur diesen* oder *Alle*. Änderungen gelten immer für die ganze Serie.
 - Monatlich am 31.: In kürzeren Monaten ist der Termin am letzten Tag.
 
-In der Liste zeigt 🔔 an, wie viele Minuten vorher erinnert wird. Sind Benachrichtigungen für Tellday ausgeschaltet, steht darüber ein roter Hinweis. Antippen öffnet die passende Einstellung.
+In der Liste zeigt 🔔 an, wie viele Minuten vorher erinnert wird. Sind Benachrichtigungen für Tellday oder nur ihre Kategorie „Tellday“ ausgeschaltet, steht darüber ein roter Hinweis. Antippen öffnet die passende Einstellung.
 
 ---
 
@@ -298,6 +298,7 @@ Die App verschickt Benachrichtigungen lokal auf dem Gerät, ohne Server:
 | Termin-Erinnerung | Titel und „Termin um HH:mm“, an anderen Tagen mit Wochentag und Datum | die App |
 | Aufgaben-Erinnerung | Titel und „Aufgabe“ | die App |
 | Agent ruft `notify` auf | Titel und Text vom Agenten | die App |
+| Auftrag im Hintergrund gescheitert | Titel des Chats und der Fehler | die App |
 | Datei gespeichert | „Datei gespeichert – Download/name“ | die Datei in einer passenden App |
 
 **Zuverlässigkeit der Erinnerungen**
@@ -336,12 +337,14 @@ Der Agent speichert Dateien über das Tool `create_file` im öffentlichen Ordner
 | Meldung / Verhalten | Ursache | Lösung |
 |---------------------|---------|--------|
 | `Fehler: HTTP 401` | API-Key fehlt oder ist falsch | Key unter **⚙ → KI-Schnittstellen** prüfen |
-| `Fehler: HTTP 404` | Base-URL falsch (z. B. `/chat/completions` angehängt oder `/v1` vergessen) | Base-URL laut [AGENT.md](AGENT.md#anbieter-einrichten) eintragen |
-| `Fehler: HTTP 400 …model…` | Modellname unbekannt | genauen Modellnamen des Anbieters verwenden |
+| `Fehler: HTTP 404` oder „Unerwartete Antwort, stimmt die Base-URL?“ | Base-URL falsch (z. B. `/chat/completions` angehängt oder `/v1` vergessen) | Base-URL laut [AGENT.md](AGENT.md#anbieter-einrichten) eintragen |
+| `Fehler: HTTP 400` oder `404` mit `…model…` | Modellname unbekannt | genauen Modellnamen des Anbieters verwenden |
 | `Fehler: HTTP 400 …context…` / `…maximum…tokens…` | Verlauf ist länger, als das Modell erlaubt | **⋮ → Kontextfenster** kleiner stellen oder neuen Chat beginnen |
 | „Liste nicht geladen: …“ | Key oder Base-URL falsch, oder der Anbieter bietet keine Liste an | beides unter **⚙ → KI-Schnittstellen** prüfen, sonst Modellnamen ins Suchfeld eingeben |
 | `Fehler: Kein Modell gewählt` | Schnittstelle des Chats wurde gelöscht | Modell unter dem Chat-Titel neu wählen |
+| `Fehler: HTTP 400 …reasoning_effort…` | OpenAI erlaubt bei diesem Modell Tools nur ohne Nachdenken | **⋮ → Denkaufwand → Aus**, sonst anderes Modell |
 | `Fehler: HTTP 400 …tools…` | Modell/Server kann kein Tool-Calling | anderes Modell wählen |
+| „Antwort zu lang, der Anbieter hat sie abgeschnitten“ | Ausgabelimit des Modells erreicht | in kleineren Teilen verlangen oder anderes Modell |
 | `Fehler: HTTP 400` nur mit Bild | Modell versteht keine Bilder | Vision-fähiges Modell wählen |
 | `Fehler: …` direkt nach dem Senden eines Bildes | Bild konnte nicht gelesen werden (Format, Cloud-Datei nicht heruntergeladen) | anderes Bild oder Datei erst lokal speichern |
 | `Fehler: Unable to resolve host` / `failed to connect` | kein Netz, oder lokaler Server nicht erreichbar | WLAN prüfen; bei lokalem Server dessen IP statt `localhost` verwenden |
@@ -352,5 +355,5 @@ Der Agent speichert Dateien über das Tool `create_file` im öffentlichen Ordner
 | „Spracheingabe: Modell-Download: HTTP …“ / Netzwerkfehler | Kein Internet beim ersten Gebrauch, oder Hugging Face nicht erreichbar | später im WLAN erneut tippen |
 | „Spracheingabe: Modell beschädigt (Prüfsumme)“ | Download abgebrochen oder verändert | erneut tippen, der Download startet neu |
 | App schließt sich beim Erkennen | Zu wenig Arbeitsspeicher für das Sprachmodell | unter **⚙ → Spracheingabe** ein kleineres wählen |
-| „Spracheingabe: Mikrofon nicht verfügbar“ | Eine andere App nutzt das Mikrofon (z. B. ein Anruf) | andere App beenden, erneut versuchen |
+| „Spracheingabe: Mikrofon ist gesperrt oder wird von einer anderen App benutzt“ | z. B. ein Anruf, oder das Mikrofon ist in den Schnelleinstellungen gesperrt | Anruf oder andere App beenden, Sperre aufheben |
 | Diktat sehr langsam | älteres Gerät, lange Aufnahme | kürzere Abschnitte diktieren |

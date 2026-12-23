@@ -9,6 +9,7 @@ import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.PowerManager
 import org.json.JSONObject
 import java.io.File
 import java.time.Instant
@@ -40,7 +41,7 @@ fun initApp(ctx: Context) {
 }
 
 object Notify {
-    private const val CHANNEL = "planer"
+    const val CHANNEL = "planer"
 
     fun show(ctx: Context, title: String, text: String, tap: Intent? = null, id: Int = System.currentTimeMillis().toInt()) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
@@ -83,7 +84,10 @@ object Notify {
     fun sync(ctx: Context, edited: Boolean = false) = synchronized(Store) {
         val now = System.currentTimeMillis()
         val prefs = Agent.prefs(ctx)
-        val last = prefs.getLong("reminded_until", now)
+        val zone = ZoneId.systemDefault()
+        // Einträge gelten in Ortszeit: Nach einem Zeitzonenwechsel zählt, bis zu welcher Ortszeit schon gemeldet ist
+        val old = prefs.getString("reminded_zone", null)?.let(ZoneId::of) ?: zone
+        val last = prefs.getLong("reminded_until", now).let { if (old == zone) it else millis(LocalDateTime.ofInstant(Instant.ofEpochMilli(it), old)) }
         val since = if (edited) maxOf(last, now - 60_000) else last
         val events = Store.list("calendar")
         for (e in events) {
@@ -94,7 +98,7 @@ object Notify {
         val tasks = Store.list("tasks").filter { it.has("remind_at") && !it.optBoolean("done") }
             .map { millis(LocalDateTime.parse(it.getString("remind_at"))) to it }
         tasks.filter { it.first in since + 1..now }.forEach { (_, t) -> show(ctx, t.getString("title"), "Aufgabe", id = t.getInt("id")) }
-        prefs.edit().putLong("reminded_until", now).apply()
+        prefs.edit().putLong("reminded_until", now).putString("reminded_zone", zone.id).apply()
 
         val next = events.mapNotNull { reminders(it, now).firstOrNull()?.first } + tasks.map { it.first }.filter { it > now } +
             if (TodayWidget.exists(ctx)) listOf(millis(LocalDate.now().plusDays(1).atStartOfDay())) else emptyList() // neuer Tag, neuer Inhalt
@@ -114,6 +118,9 @@ object Notify {
  * die App kurz nach dem Verlassen ein und trennt ihre Verbindungen. [begin] und [end] nur auf dem Main-Thread.
  */
 class WorkService : Service() {
+    // Bei ausgeschaltetem Bildschirm schliefe der Prozessor sonst mitten in der Arbeit ein. Höchstens so lange wie onTimeout
+    private val awake by lazy { getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "tellday:arbeit").apply { setReferenceCounted(false) } }
+
     override fun onBind(intent: Intent?) = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -128,6 +135,7 @@ class WorkService : Service() {
                 .build(),
         )
         instance = this
+        awake.acquire(6 * 3_600_000L)
         if (running == 0) finish() // war schon fertig, bevor der Dienst lief
         return START_NOT_STICKY
     }
@@ -137,6 +145,7 @@ class WorkService : Service() {
 
     private fun finish() {
         instance = null
+        awake.release()
         stopSelf()
     }
 

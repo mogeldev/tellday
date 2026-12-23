@@ -6,7 +6,6 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.res.Configuration
 import android.os.Bundle
 import android.widget.RemoteViews
 import java.time.LocalDate
@@ -32,13 +31,13 @@ class TodayWidget : AppWidgetProvider() {
             val ids = ids(ctx)
             if (ids.isEmpty()) return
             val manager = AppWidgetManager.getInstance(ctx)
-            // Android nennt zwei Höhen: die kleinere gilt im Querformat, die größere im Hochformat
-            val portrait = ctx.resources.configuration.orientation != Configuration.ORIENTATION_LANDSCAPE
-            val option = if (portrait) AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT else AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT
+            val scale = ctx.resources.configuration.fontScale // Titel und Zeilen wachsen mit der Schriftgröße, der Rand nicht
             val lines = lines(LocalDate.now(), selectedGroup(ctx, "plans", "plan")?.getInt("id"))
             for (id in ids) {
-                val height = manager.getAppWidgetOptions(id).getInt(option, 110)
-                manager.updateAppWidget(id, views(ctx, lines, ((height - 52) / 22).coerceAtLeast(1)))
+                val options = manager.getAppWidgetOptions(id)
+                fun fit(height: String) = views(ctx, lines, ((options.getInt(height, 110) - 28 - 24 * scale) / (22 * scale)).toInt().coerceAtLeast(1))
+                // Android nennt zwei Höhen: die kleinere gilt im Querformat, die größere im Hochformat. Der Startbildschirm wählt die passende Ansicht
+                manager.updateAppWidget(id, RemoteViews(fit(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT), fit(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)))
             }
         }
 
@@ -55,7 +54,11 @@ class TodayWidget : AppWidgetProvider() {
             v.setTextViewText(R.id.title, LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, d. MMMM", Locale.GERMAN)))
             v.setOnClickPendingIntent(R.id.root, PendingIntent.getActivity(ctx, -2, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
             v.removeAllViews(R.id.lines)
-            val shown = if (lines.size <= max) lines.ifEmpty { listOf("Heute steht nichts an.") } else lines.take(max - 1) + "+ ${lines.size - max + 1} weitere"
+            val shown = when {
+                lines.size <= max -> lines.ifEmpty { listOf("Heute steht nichts an.") }
+                max == 1 -> listOf("${lines[0]} (+${lines.size - 1})")
+                else -> lines.take(max - 1) + "+ ${lines.size - max + 1} weitere"
+            }
             for (l in shown) v.addView(R.id.lines, RemoteViews(ctx.packageName, R.layout.widget_line).apply { setTextViewText(R.id.line, l) })
             return v
         }

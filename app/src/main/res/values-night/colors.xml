@@ -3,4 +3,6 @@
     <color name="widget_background">#1D2B5F</color>
     <color name="widget_title">#FFC63A</color>
     <color name="widget_text">#F1F2F8</color>
+    <!-- Farbe des Fensters, bis die Oberfläche gezeichnet ist -->
+    <style name="App" parent="@android:style/Theme.Material.NoActionBar" />
 </resources>

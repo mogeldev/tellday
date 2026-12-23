@@ -8,7 +8,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.io.File
 import java.time.LocalDate
-import java.time.LocalDateTime
 
 @RunWith(RobolectricTestRunner::class)
 class StoreTest {
@@ -47,6 +46,30 @@ class StoreTest {
         assertEquals(0, Store.list("notes").size)
         val next = Store.add("notes", JSONObject().put("text", "y")).getInt("id")
         assertTrue(next > note.getInt("id")) // IDs werden nach Neustart nicht wiederverwendet
+    }
+
+    @Test
+    fun oneBadEntryNeverMakesAListUnreadable() {
+        Store.load(File.createTempFile("emoji", ".db").apply { delete() })
+        val change = mutableListOf<Change>()
+        val task = Store.record(change) { Store.add("tasks", JSONObject().put("title", "Kino \uD83C")) }.getInt("id") // halbes Emoji
+        Store.update("tasks", task, JSONObject().put("note", "\uD83C"))
+        assertEquals("Kino ?", Store.list("tasks").single().getString("title"))
+        assertThrows(IllegalArgumentException::class.java) { Store.add("notes", JSONObject().put("text", "x".repeat(600_000))) } // Zeilen über 2 MB liest Android nicht
+        assertEquals(0, Store.list("notes").size)
+        Store.remove("tasks", task)
+        val undo = mutableListOf<Change>()
+        Store.record(undo) { Store.add("tasks", JSONObject().put("title", "\uD83C")) }
+        assertTrue(Store.undo(undo)) // auch rückgängig zu machen
+    }
+
+    @Test
+    fun aRejectedChangeEndsTheRecording() {
+        Store.load(File.createTempFile("record", ".db").apply { delete() })
+        val agent = mutableListOf<Change>()
+        assertThrows(IllegalArgumentException::class.java) { Store.record(agent) { Store.add("tasks", JSONObject()) } }
+        Store.add("tasks", JSONObject().put("title", "vom Nutzer")) // gehört nicht zu „Änderungen rückgängig machen“ der KI
+        assertEquals(0, agent.size)
     }
 
     private fun exercise(plan: Int? = null) = JSONObject().put("exercise", "Plank").put("day", "Mo").put("plan", plan)
@@ -150,6 +173,11 @@ class StoreTest {
     fun invalidSeriesTasksAndMemoriesAreRejected() {
         Store.load(File.createTempFile("valid", ".db").apply { delete() })
         fun rejected(kind: String, item: JSONObject) { assertThrows("$item", IllegalArgumentException::class.java) { Store.add(kind, item) } }
+        rejected("calendar", JSONObject().put("start", "2026-01-05T09:00")) // ohne Titel stürzte der Kalender ab
+        // Damit könnte der Wecker nicht rechnen, die App stürzte bei jedem Start ab oder hinge
+        rejected("calendar", event("+999999999-12-31T23:59"))
+        rejected("calendar", event("2026-01-05T09:00", "daily").put("remind_min", 153722867280912L))
+        rejected("tasks", JSONObject().put("title", "x").put("remind_at", "+999999999-12-31T23:59"))
         rejected("calendar", event("2026-01-05T09:00", "manchmal"))
         rejected("calendar", event("2026-01-05T09:00", "weekly", "2026-01-04"))
         rejected("calendar", event("2026-01-05T09:00", "weekly", "bald"))
@@ -231,17 +259,22 @@ class StoreTest {
         Store.add("calendar", event("2026-12-07T09:05", "biweekly").put("title", "Müll"))
         Store.add("calendar", event("2026-12-22T09:00"))
         Store.add("tasks", JSONObject().put("title", "Steuer").put("due", "2026-12-20"))
+        Store.add("tasks", JSONObject().put("title", "Miete").put("due", "2026-12-21"))
         Store.add("tasks", JSONObject().put("title", "Fertig").put("due", "2026-12-20").put("done", true))
         Store.add("tasks", JSONObject().put("title", "Später").put("due", "2026-12-22"))
         Store.add("tasks", JSONObject().put("title", "Irgendwann"))
         val plan = Store.add("fitness", exercise()).getInt("plan")
         Store.add("shopping", JSONObject().put("name", "Milch"))
-        assertEquals(listOf("09:05  Müll", "18:00  Kino", "☐  Steuer (überfällig)", "Training: eine Übung", "Einkauf: 1 offen"), TodayWidget.lines(monday, plan))
+        assertEquals(listOf("09:05  Müll", "18:00  Kino", "☐  Steuer (überfällig)", "☐  Miete", "Training: eine Übung", "Einkauf: 1 offen"), TodayWidget.lines(monday, plan))
     }
 
     @Test
     fun toolDefinitionsAreValidJson() {
         assertEquals(9, TOOLS.length())
-        for (i in 0 until TOOLS.length()) assertTrue(TOOLS.getJSONObject(i).getJSONObject("function").has("parameters"))
+        for (i in 0 until TOOLS.length()) {
+            val p = TOOLS.getJSONObject(i).getJSONObject("function").getJSONObject("parameters").getJSONObject("properties")
+            // Objekte ohne properties zeigt OpenAI dem Modell nicht
+            p.keys().forEach { k -> assertTrue(k, p.getJSONObject(k).let { it.getString("type") != "object" || it.has("properties") }) }
+        }
     }
 }
