@@ -146,7 +146,7 @@ private fun EditDialog(title: String, valid: Boolean, onDismiss: () -> Unit, onS
 
 /** Eine von mehreren Möglichkeiten; ein Tipp wählt und schließt. */
 @Composable
-private fun <T> ChoiceDialog(title: String, text: String, options: List<T>, selected: T, name: (T) -> String, onDismiss: () -> Unit, onPick: (T) -> Unit) = AlertDialog(
+private fun <T> ChoiceDialog(title: String, text: String, options: List<T>, selected: T, name: (T) -> String, onDismiss: () -> Unit, note: ((T) -> String)? = null, onPick: (T) -> Unit) = AlertDialog(
     onDismissRequest = onDismiss,
     title = { Text(title) },
     text = {
@@ -155,7 +155,10 @@ private fun <T> ChoiceDialog(title: String, text: String, options: List<T>, sele
             options.forEach { o ->
                 Row(Modifier.fillMaxWidth().selectable(o == selected, role = Role.RadioButton) { onPick(o); onDismiss() }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     RadioButton(o == selected, null)
-                    Text(name(o), Modifier.padding(start = 12.dp))
+                    Column(Modifier.padding(start = 12.dp)) {
+                        Text(name(o))
+                        note?.let { Text(it(o), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    }
                 }
             }
         }
@@ -249,7 +252,7 @@ private fun SettingsMenu(onProvidersClosed: () -> Unit = {}) {
     if (providers) ProvidersDialog { providers = false; onProvidersClosed() }
     if (speech) SpeechDialog { speech = false }
     if (memory) MemoryDialog { memory = false }
-    if (persona) ChoiceDialog("Persönlichkeit", "So redet die KI in allen Chats. Was sie tut und darf, bleibt gleich.", Persona.entries, Agent.persona, Persona::title, { persona = false }) { Agent.choosePersona(ctx, it) }
+    if (persona) ChoiceDialog("Persönlichkeit", "So redet die KI in allen Chats. Was sie tut und darf, bleibt gleich.", Persona.entries, Agent.persona, Persona::title, { persona = false }, Persona::note) { Agent.choosePersona(ctx, it) }
 }
 
 @Composable

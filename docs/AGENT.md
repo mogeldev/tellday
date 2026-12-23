@@ -174,7 +174,7 @@ Bei jeder Anfrage wird dieser Text vorangestellt:
 
 Die letzten Zeilen stammen aus der Liste `memory` und fehlen, wenn sie leer ist.
 
-Ist unter **⚙ → Persönlichkeit** ein Profil gewählt, steht vor dem Gedächtnis zusätzlich eine Zeile `Dein Tonfall (nur in Antworten, nicht in Einträgen oder Dateien): …`. Die Texte je Profil stehen in `Persona` in [Agent.kt](../app/src/main/java/app/planer/Agent.kt).
+Ist unter **⚙ → Persönlichkeit** ein Profil gewählt, steht vor dem Gedächtnis zusätzlich eine Zeile `Dein Tonfall (nur in Antworten, nicht in Einträgen oder Dateien; was nicht geklappt hat, sagst du trotzdem klar): …`. Die Texte je Profil stehen in `Persona` in [Agent.kt](../app/src/main/java/app/planer/Agent.kt).
 
 **Uhrzeit:** Unter die letzte Nutzer-Nachricht setzt die App nur für die Anfrage `[Von der App: Jetzt ist Montag, 2026-12-21T14:05 (Europe/Berlin)]`. Stünde das im System-Prompt, wäre jede Minute alles danach neu, und der Anbieter könnte den Verlauf nicht aus seinem Cache nehmen (langsamer und teurer).
 

@@ -89,10 +89,10 @@ Unter **⚙ → Persönlichkeit** wählst du, wie die KI mit dir redet. Die Wahl
 
 | Profil | Tonfall |
 |--------|---------|
-| Standard | knapp und neutral (Vorgabe) |
-| Kumpel / Kumpeline | locker, per Du, gern mit Emoji |
-| Coach / Coachin | motivierend, erinnert an Training und offene Aufgaben |
-| Minimalist / Minimalistin | so wenige Wörter wie möglich |
+| Standard | sachlich und neutral (Vorgabe) |
+| Guter Freund / Gute Freundin | locker und herzlich, per Du, mit trockenem Humor und höchstens einem Emoji |
+| Trainer / Trainerin | motivierend, lobt konkret, nennt den nächsten Schritt, weist passend auf Training und offene Aufgaben hin |
+| Kurz und knapp (Mann / Frau) | so wenige Wörter wie möglich, kein Smalltalk; Links, Warnungen und Rückfragen bleiben |
 
 Männliche und weibliche Variante unterscheiden sich nur dort, wo die KI von sich selbst spricht.
 
