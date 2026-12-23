@@ -590,8 +590,53 @@ class AgentToolsTest {
         val url = llm(requests, 200 to """{"data":[{"id":"gross","context_length":2000000},{"id":"Alt"},{"id":"klein","max_model_len":8192},{"id":"mistral","max_context_length":131072}]}""", 200 to """[{"id":"x"}]""")
         assertEquals(listOf(Model("p", "Alt", 0), Model("p", "gross", 2_000_000), Model("p", "klein", 8192), Model("p", "mistral", 131_072)), Agent.models(Provider("p", "", "$url/", "test")))
         assertTrue(requests[0], requests[0].startsWith("GET /models ") && requests[0].contains("Authorization: Bearer test", ignoreCase = true))
+        // OpenCode: nur Modelle, die Chat Completions können, Kontextgröße in "limit"
+        val opencode = llm(requests, 200 to """{"data":[{"id":"gpt","api":{"responses":{}}},{"id":"kimi","api":{"chat-completions":{}},"limit":{"context":262144}}]}""")
+        assertEquals(listOf(Model("p", "kimi", 262_144)), Agent.models(Provider("p", "", opencode, "")))
         assertEquals(listOf(Model("p", "x", 0)), Agent.models(Provider("p", "", url, ""))) // manche Anbieter liefern nur die Liste
         assertEquals(MAX_CONTEXT, newChat().apply { choose(app, Model("p", "gross", 2_000_000)) }.modelLimit)
+    }
+
+    @Test
+    fun deepSeekGetsAThoughtWithEveryAnswer() {
+        val requests = CopyOnWriteArrayList<String>()
+        val chat = newChat()
+        chat.history.addAll(listOf(message("Hallo"), JSONObject().put("role", "assistant").put("content", "von einem anderen Modell")))
+        use(chat, llm(requests, 200 to """{"choices":[{"message":{"content":"ok","reasoning_content":"echt"}}]}""", say("ok"), say("ok")))
+        chat.choose(app, Model("p", "deepseek-ai/DeepSeek-V4", 0))
+        repeat(2) { await(chat.send(app, "weiter")) }
+        fun thoughts(i: Int) = JSONObject(requests[i]).getJSONArray("messages").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }.filter { it.getString("role") == "assistant" }.map { it.optString("reasoning_content") }
+        assertEquals(listOf("…", "echt"), thoughts(1))
+        chat.choose(app, Model("p", "anderes", 0))
+        await(chat.send(app, "weiter"))
+        assertEquals(listOf("", "", ""), thoughts(2)) // andere Anbieter lehnen das Feld womöglich ab
+    }
+
+    @Test
+    fun openCodeGetsASessionPerChat() {
+        // Der Testserver spielt Proxy und antwortet so auch für opencode.ai; anderen Anbietern verrät die App nichts davon
+        fun head(host: String): String {
+            val heads = CopyOnWriteArrayList<String>()
+            val server = ServerSocket(0)
+            thread(isDaemon = true) {
+                server.accept().use { s ->
+                    val input = s.getInputStream()
+                    val head = StringBuilder()
+                    while (!head.endsWith("\r\n\r\n")) head.append(input.read().toChar())
+                    input.readNBytes(Regex("(?i)content-length: (\\d+)").find(head)!!.groupValues[1].toInt())
+                    heads += head.toString().lowercase()
+                    val body = say("ok").second
+                    s.getOutputStream().write("HTTP/1.1 200 X\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n$body".toByteArray())
+                }
+            }
+            System.setProperty("http.proxyHost", "127.0.0.1")
+            System.setProperty("http.proxyPort", "${server.localPort}")
+            try { Agent.request(Provider("p", "", "http://$host/v1", ""), "m", JSONArray(), Effort.STANDARD, "chat-7") }
+            finally { System.clearProperty("http.proxyHost"); System.clearProperty("http.proxyPort") }
+            return heads.single()
+        }
+        assertTrue(head("opencode.ai").let { "x-opencode-session: chat-7" in it && "user-agent: tellday/" in it })
+        assertFalse("opencode" in head("andere.invalid"))
     }
 
     @Test

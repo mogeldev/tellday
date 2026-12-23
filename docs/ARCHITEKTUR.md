@@ -146,7 +146,7 @@ Jeder Chat ist ein `Chat`-Objekt mit eigenem Verlauf, `busy` und `error`; mehrer
 1. Mit Bild: Bild auf einem IO-Thread laden, verkleinern und kodieren ([Bilder](#bilder)).
 2. Blieb die vorige Nachricht ohne Antwort, `(keine Antwort)` dazwischensetzen. Nutzer-Nachricht an `history` hängen, Bilder außerhalb der letzten 3 Nutzer-Nachrichten durch `[Bild]` ersetzen, speichern.
 3. Bis zu `MAX_STEPS` (50) Mal:
-   - Nachrichten zusammenstellen: System-Prompt + die neuesten Runden aus `history`, die ins Kontextfenster passen (`Chat.fitting`; das kleinere aus `Chat.context` und `Chat.modelLimit`, abzüglich System-Prompt, Tools und Platz für die Antwort). Der Schnitt liegt immer vor einer Nutzer-Nachricht, damit keine `tool`-Nachricht ohne ihren `tool_calls`-Aufruf verschickt wird. `Chat.withTime` hängt der letzten Nutzer-Nachricht die Uhrzeit an, nur für die Anfrage.
+   - Nachrichten zusammenstellen: System-Prompt + die neuesten Runden aus `history`, die ins Kontextfenster passen (`Chat.fitting`; das kleinere aus `Chat.context` und `Chat.modelLimit`, abzüglich System-Prompt, Tools und Platz für die Antwort). Der Schnitt liegt immer vor einer Nutzer-Nachricht, damit keine `tool`-Nachricht ohne ihren `tool_calls`-Aufruf verschickt wird. `Chat.outgoing` hängt der letzten Nutzer-Nachricht die Uhrzeit an und ergänzt für DeepSeek fehlende Gedankengänge, beides nur für die Anfrage.
    - `Agent.request()` auf IO: `POST {url}/chat/completions` an die Schnittstelle des Chats mit `model`, `messages`, `tools`.
    - Antwort (`choices[0].message`) an `history` hängen. `request` ergänzt vorher eine fehlende `role`, fasst Textteile zusammen und meldet leere oder abgeschnittene Antworten und Fehler mit HTTP 200.
    - Ohne `tool_calls` fertig. Sonst jedes Tool per `runTool()` auf IO ausführen und das Ergebnis als `{"role":"tool","tool_call_id":…}` anhängen und speichern.
@@ -411,6 +411,8 @@ Keine Speicher- oder Foto-Berechtigung: `MediaStore.Downloads` und der Foto-Pick
 | `AgentToolsTest.oldSingleInterfaceIsKept` | Schnittstelle, Key und Modell aus älteren Versionen bleiben erhalten |
 | `AgentToolsTest.eachChatUsesItsOwnModelAndCanSwitchProvider` | Modell je Chat, Wechsel des Anbieters mitten im Chat, gelöschte Schnittstelle |
 | `AgentToolsTest.modelsComeFromTheProviderWithTheirContext` | Modell-Liste vom Anbieter, mit und ohne Kontextgröße |
+| `AgentToolsTest.deepSeekGetsAThoughtWithEveryAnswer` | `reasoning_content` in jeder Antwort, aber nur für DeepSeek |
+| `AgentToolsTest.openCodeGetsASessionPerChat` | Sitzung und Kennung gehen nur an opencode.ai |
 | `AgentToolsTest.contextWindowDropsOnlyTheOldestRounds` | Kontextfenster von Chat und Modell, Schnitt nur zwischen Runden |
 | `AgentToolsTest.failedRoundKeepsFinishedToolCallsAndDropsOldImages` | Agent-Schleife gegen einen lokalen Mini-Server: nach HTTP 500 bleibt der fertige Durchlauf erhalten, alte Bilder werden ersetzt |
 | `AgentToolsTest.fetchOnlyOpensAddressesFromSearchOrUser` | `fetch_url` lehnt Adressen und Teilstücke ab, die weder aus der Suche noch vom Nutzer stammen |

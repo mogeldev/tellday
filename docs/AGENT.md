@@ -112,7 +112,7 @@ Das Bild wird vorher auf höchstens 1024 px verkleinert und als JPEG kodiert. Bi
 
 **Nicht verwendet:** Streaming, `temperature` und andere Parameter (es gelten die Voreinstellungen des Anbieters), die Responses-API.
 
-**Modell-Liste:** `GET {Base-URL}/models` mit demselben Key, für jede eingetragene Schnittstelle, sobald du im Chat die Modellauswahl öffnest. Die Kontextgröße übernimmt die App aus `context_length`, `context_window`, `max_context_length`, `max_model_len` oder `max_input_tokens`, falls der Anbieter eines davon mitschickt.
+**Modell-Liste:** `GET {Base-URL}/models` mit demselben Key, für jede eingetragene Schnittstelle, sobald du im Chat die Modellauswahl öffnest. Die Kontextgröße übernimmt die App aus `context_length`, `context_window`, `max_context_length`, `max_model_len`, `max_input_tokens` oder `limit.context`, falls der Anbieter eines davon mitschickt.
 
 **Timeouts:** 20 s für den Verbindungsaufbau, 180 s für die Antwort der KI, 30 s bei Modell-Liste, Suche und Webseiten.
 
@@ -122,11 +122,17 @@ Das Bild wird vorher auf höchstens 1024 px verkleinert und als JPEG kodiert. Bi
 
 Es lassen sich mehrere Schnittstellen eintragen (**⚙ → KI-Schnittstellen**). Jeder Chat merkt sich sein Modell samt Schnittstelle. Beim Modellwechsel mitten im Chat entfernt die App anbieterspezifische Zusatzfelder aus dem Verlauf und vergibt neue Tool-IDs, weil manche Anbieter fremde Felder ablehnen.
 
+Für OpenAI, deploy.com, OpenRouter, DeepSeek, OpenCode Go und OpenCode gibt es Vorlagen (`PRESETS` in Agent.kt): antippen, Key eintragen, speichern.
+
 Wichtig ist immer: Die **Base-URL endet vor** `/chat/completions`, meist auf `/v1`.
 
 | Anbieter | Base-URL | API-Key | Modell (Beispiel) |
 |----------|----------|---------|-------------------|
 | OpenAI | `https://api.openai.com/v1` | `sk-…` | `gpt-6-luna` mit **⋮ → Denkaufwand → Aus** |
+| deploy.com | `https://api.deploy.com/api/v1` | Deploy-Key | `deepseek-ai/…` |
+| DeepSeek | `https://api.deepseek.com` | DeepSeek-Key | eines aus der Liste |
+| OpenCode Go (Abo) | `https://opencode.ai/inference/go/openai/v1` | OpenCode-Key | eines aus der Liste |
+| OpenCode | `https://opencode.ai/inference/openai/v1` | OpenCode-Key | eines aus der Liste, keine kostenlosen |
 | OpenRouter | `https://openrouter.ai/api/v1` | OpenRouter-Key | `openai/…`, `anthropic/…`, `google/…` |
 | Mistral | `https://api.mistral.ai/v1` | Mistral-Key | `mistral-large-latest` |
 | Groq | `https://api.groq.com/openai/v1` | Groq-Key | ein Modell mit Tool-Support |
@@ -135,6 +141,12 @@ Wichtig ist immer: Die **Base-URL endet vor** `/chat/completions`, meist auf `/v
 | vLLM / LiteLLM / eigenes Gateway | `http(s)://host:port/v1` | je nach Setup | je nach Setup |
 
 **OpenAI:** Neuere Modelle erlauben Tools über Chat Completions nur ohne Nachdenken. Bei `Fehler: HTTP 400` im Chat **⋮ → Denkaufwand → Aus** wählen. GPT-6 Astra und GPT-6.1 Sol kennen diese Einstellung nicht und funktionieren mit der App deshalb nicht. `gpt-4o-mini` und `gpt-4.1` schaltet OpenAI am 14.01.2027 ab.
+
+**deploy.com:** Von außerhalb der USA kann laut Anbieter `https://api-cdn.deploy.com/api/v1` schneller antworten.
+
+**DeepSeek:** verlangt bei Anfragen mit Tools zu jeder früheren Antwort deren Gedankengang (`reasoning_content`), sonst HTTP 400. Heißt das Modell „…deepseek…“, schickt die App ihn mit und setzt `…` ein, wo er fehlt (z. B. nach einem Modellwechsel).
+
+**OpenCode:** Die Modellauswahl zeigt nur Modelle, die Chat Completions können; GPT, Claude und Gemini laufen dort über andere Schnittstellen. Kostenlose Modelle gibt OpenCode nur für die eigene App frei (HTTP 403). OpenCode Go ist laut Anbieter für Programmier-Agenten gedacht, andere Nutzung kann er einschränken. An `opencode.ai` schickt die App zusätzlich `x-opencode-session` (Dateiname des Chats, eine Zeitangabe) und die Kennung `Tellday/1.0`.
 
 **Hinweise für lokale Server**
 

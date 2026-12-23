@@ -24,7 +24,7 @@ Diese Anleitung beschreibt die App aus Nutzersicht: Einrichtung, die sechs Tabs 
 **Installieren und aktualisieren:** APK auf dem Handy antippen und „Installation aus unbekannten Quellen“ erlauben. Neue Versionen einfach über die alte installieren, die Daten bleiben erhalten.
 
 1. **Benachrichtigungen erlauben.** Ab Android 13 fragt die App beim Start danach. Ohne diese Erlaubnis gibt es keine Termin-Erinnerungen und keine Hinweise vom Agenten. Nachträglich: *Einstellungen → Apps → Tellday → Benachrichtigungen*.
-2. **KI-Schnittstelle einrichten.** Der Dialog „Neue KI-Schnittstelle“ öffnet sich automatisch, sobald du das erste Mal den Chat-Tab antippst. Nach „Speichern“ und „Fertig“ wählst du das Modell. Später findest du alles auf jedem Tab unter **⚙ → KI-Schnittstellen**.
+2. **KI-Schnittstelle einrichten.** Der Dialog „Neue KI-Schnittstelle“ öffnet sich automatisch, sobald du das erste Mal den Chat-Tab antippst. Für OpenAI, deploy.com, OpenRouter, DeepSeek, OpenCode Go und OpenCode tippst du oben auf den Namen und trägst nur noch den API-Key ein. Nach „Speichern“ und „Fertig“ wählst du das Modell. Später findest du alles auf jedem Tab unter **⚙ → KI-Schnittstellen**.
 
 | Feld | Bedeutung | Standard |
 |------|-----------|----------|
@@ -32,7 +32,7 @@ Diese Anleitung beschreibt die App aus Nutzersicht: Einrichtung, die sechs Tabs 
 | Base-URL | Basisadresse der OpenAI-kompatiblen API, **ohne** `/chat/completions` | `https://api.openai.com/v1` |
 | API-Key | Schlüssel des Anbieters. Bei lokalen Servern ohne Anmeldung leer lassen. | leer |
 
-Die Base-URL muss mit `http://` oder `https://` beginnen, sonst bleibt „Speichern“ gesperrt. Konkrete Beispiele für OpenAI, Ollama, LM Studio und andere stehen in [AGENT.md](AGENT.md#anbieter-einrichten).
+Die Base-URL muss mit `http://` oder `https://` beginnen, sonst bleibt „Speichern“ gesperrt. Konkrete Beispiele für Ollama, LM Studio und andere sowie Hinweise zu einzelnen Anbietern stehen in [AGENT.md](AGENT.md#anbieter-einrichten).
 
 > Das Modell muss **Tool-Calling** (function calling) unterstützen. Sonst kann der Agent zwar antworten, aber keine Einträge anlegen, nicht suchen und keine Dateien erzeugen.
 

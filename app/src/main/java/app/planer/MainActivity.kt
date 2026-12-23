@@ -656,6 +656,9 @@ private fun ProviderDialog(p: Provider, onDismiss: () -> Unit) {
         val saved = Provider(p.id, name.trim().ifEmpty { Agent.hostName(url) }, url, key)
         Agent.saveProviders(ctx, if (known) Agent.providers.map { if (it.id == p.id) saved else it } else Agent.providers + saved)
     }) {
+        if (!known) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PRESETS.forEach { (title, address) -> FilterChip(url == address, { name = title; url = address }, { Text(title) }) }
+        }
         OutlinedTextField(name, { name = it }, label = { Text("Name (optional)") }, singleLine = true)
         OutlinedTextField(url, { url = it.trim() }, label = { Text("Base-URL (OpenAI-kompatibel)") }, isError = !urlOk, singleLine = true)
         // Als Passwort: Die Tastatur soll den Key nicht lernen. Ein eingefügter Zeilenumbruch darin ließe jede Anfrage scheitern

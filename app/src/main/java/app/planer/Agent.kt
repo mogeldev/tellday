@@ -53,6 +53,15 @@ import java.time.temporal.ChronoUnit
 import java.util.Locale
 
 const val DEFAULT_URL = "https://api.openai.com/v1"
+/** Vorlagen für neue KI-Schnittstellen: Name und Base-URL. */
+val PRESETS = listOf(
+    "OpenAI" to DEFAULT_URL,
+    "deploy.com" to "https://api.deploy.com/api/v1",
+    "OpenRouter" to "https://openrouter.ai/api/v1",
+    "DeepSeek" to "https://api.deepseek.com",
+    "OpenCode Go" to "https://opencode.ai/inference/go/openai/v1",
+    "OpenCode" to "https://opencode.ai/inference/openai/v1",
+)
 private const val MAX_STEPS = 50 // manche Modelle legen je Schritt nur einen Eintrag an
 /** Größtes einstellbares Kontextfenster in Tokens, zugleich die Vorgabe für jeden Chat. */
 const val MAX_CONTEXT = 1_000_000
@@ -261,7 +270,7 @@ class Chat(path: File) {
                 val all = history.toList()
                 val limit = minOf(context, modelLimit)
                 ensureActive()
-                val reply = abandonable { Agent.request(provider, modelId, JSONArray(listOf(Agent.system()) + withTime(fitting(all, limit))), effort) { connection = it } }
+                val reply = abandonable { Agent.request(provider, modelId, JSONArray(listOf(Agent.system()) + outgoing(fitting(all, limit), modelId)), effort, id) { connection = it } }
                 history.add(reply)
                 val calls = reply.optJSONArray("tool_calls")
                 if (calls == null || calls.length() == 0) return@launch
@@ -330,15 +339,18 @@ class Chat(path: File) {
     }
 
     /**
-     * Hängt der letzten Nutzer-Nachricht die Uhrzeit an, nur für die Anfrage. Im System-Prompt stünde sie vor dem ganzen Verlauf,
-     * und Anbieter müssten ihn nach jeder Minute neu rechnen (und voll abrechnen) statt aus dem Cache zu nehmen.
+     * Verlauf, wie er nur für die Anfrage hinausgeht. Die letzte Nutzer-Nachricht bekommt die Uhrzeit: Im System-Prompt stünde sie vor dem
+     * ganzen Verlauf, und Anbieter müssten ihn nach jeder Minute neu rechnen (und voll abrechnen) statt aus dem Cache zu nehmen.
+     * DeepSeek lehnt den Chat ab, wenn einer Antwort ihr Gedankengang fehlt, z. B. nach einem Modellwechsel.
      */
-    private fun withTime(messages: List<JSONObject>): List<JSONObject> {
+    private fun outgoing(messages: List<JSONObject>, model: String): List<JSONObject> {
+        val deepseek = model.contains("deepseek", ignoreCase = true)
         val last = messages.indexOfLast { it.getString("role") == "user" }
         val now = "[Von der App: Jetzt ist ${LocalDateTime.now().format(DateTimeFormatter.ofPattern("EEEE, yyyy-MM-dd'T'HH:mm", Locale.GERMAN))} (${ZoneId.systemDefault()})]"
         return messages.mapIndexed { i, m ->
             val c = m.opt("content")
-            if (i != last) m
+            if (deepseek && m.getString("role") == "assistant" && m.optString("reasoning_content").isEmpty()) JSONObject(m.toString()).put("reasoning_content", "…")
+            else if (i != last) m
             else JSONObject().put("role", "user").put("content", if (c is JSONArray) JSONArray(c.toString()).put(JSONObject().put("type", "text").put("text", now)) else "$c\n\n$now")
         }
     }
@@ -530,12 +542,15 @@ object Agent {
 
     fun hostName(url: String) = Uri.parse(url).host ?: url
 
-    /** Modelle des Anbieters. Die Kontextgröße gehört nicht zum OpenAI-Format, viele Anbieter liefern sie unter eigenem Namen mit. */
+    /**
+     * Modelle des Anbieters. Die Kontextgröße gehört nicht zum OpenAI-Format, viele Anbieter liefern sie unter eigenem Namen mit (OpenCode in "limit").
+     * OpenCode nennt in "api" auch, worüber ein Modell erreichbar ist: Ohne Chat Completions geht es mit der App nicht.
+     */
     fun models(p: Provider): List<Model> {
         val res = http(p.url.trimEnd('/') + "/models", auth = bearer(p.key)).trim()
         val a = if (res.startsWith("[")) JSONArray(res) else answer(res).optJSONArray("data") ?: throw unexpected(res)
-        return (0 until a.length()).map { a.getJSONObject(it) }.map { m ->
-            Model(p.id, m.getString("id"), listOf("context_length", "context_window", "max_context_length", "max_model_len", "max_input_tokens").firstNotNullOfOrNull { k -> m.optInt(k).takeIf { it > 0 } } ?: 0)
+        return (0 until a.length()).map { a.getJSONObject(it) }.filter { it.optJSONObject("api")?.has("chat-completions") ?: true }.map { m ->
+            Model(p.id, m.getString("id"), listOf("context_length", "context_window", "max_context_length", "max_model_len", "max_input_tokens").firstNotNullOfOrNull { k -> m.optInt(k).takeIf { it > 0 } } ?: m.optJSONObject("limit")?.optInt("context") ?: 0)
         }.sortedBy { it.id.lowercase() }
     }
 
@@ -564,7 +579,8 @@ object Agent {
             Store.list("memory").joinToString("") { "\n- " + it.getString("text") }.let { if (it.isEmpty()) "" else "\nDein Gedächtnis:$it" },
     )
 
-    fun request(p: Provider, model: String, messages: JSONArray, effort: Effort, onOpen: (HttpURLConnection) -> Unit = {}): JSONObject {
+    /** [session] unterscheidet die Chats; OpenCode Go verlangt das und eine eigene Kennung der App. */
+    fun request(p: Provider, model: String, messages: JSONArray, effort: Effort, session: String = "", onOpen: (HttpURLConnection) -> Unit = {}): JSONObject {
         val body = JSONObject()
             .put("model", model)
             .put("messages", messages)
@@ -574,6 +590,7 @@ object Agent {
             p.url.trimEnd('/') + "/chat/completions",
             body.toString(),
             bearer(p.key),
+            headers = if (hostName(p.url) == "opencode.ai") mapOf("x-opencode-session" to session, "User-Agent" to "Tellday/1.0") else emptyMap(),
             onOpen = onOpen,
         )
         val choice = answer(res).optJSONArray("choices")?.optJSONObject(0) ?: throw unexpected(res)
@@ -654,7 +671,7 @@ object Agent {
 }
 
 /** [publicOnly]: für fremde Seiten; sperrt lokale Adressen (auch als Weiterleitungsziel) und begrenzt die gelesene Menge. */
-fun http(url: String, body: String? = null, auth: String? = null, publicOnly: Boolean = false, redirects: Int = 5, onOpen: (HttpURLConnection) -> Unit = {}): String {
+fun http(url: String, body: String? = null, auth: String? = null, publicOnly: Boolean = false, redirects: Int = 5, headers: Map<String, String> = emptyMap(), onOpen: (HttpURLConnection) -> Unit = {}): String {
     if (publicOnly) requirePublic(URL(url))
     val c = URL(url).openConnection() as HttpURLConnection
     onOpen(c)
@@ -663,6 +680,7 @@ fun http(url: String, body: String? = null, auth: String? = null, publicOnly: Bo
     c.instanceFollowRedirects = !publicOnly // sonst ginge die Anfrage ans lokale Gerät raus, bevor wir das Ziel prüfen
     c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) Tellday")
     auth?.let { c.setRequestProperty("Authorization", it) }
+    headers.forEach(c::setRequestProperty)
     if (body != null) {
         c.doOutput = true
         c.setRequestProperty("Content-Type", "application/json")
