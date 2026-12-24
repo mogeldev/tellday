@@ -40,6 +40,7 @@ Technische Dokumentation für Entwickler: Aufbau des Codes, Datenfluss, Datenhal
 | [`Store.kt`](../app/src/main/java/app/planer/Store.kt) | SQLite-Zugriff, Validierung, Änderungszähler für die UI, Übungskatalog, Rückgängig, Serien (`occurrences`, `agenda`) |
 | [`Agent.kt`](../app/src/main/java/app/planer/Agent.kt) | Chatverlauf, Agent-Schleife, Tool-Definitionen (`TOOLS`), Tool-Ausführung, HTTP, Websuche, Seitenabruf, Bilder, Dateien/PDF |
 | [`Notify.kt`](../app/src/main/java/app/planer/Notify.kt) | `initApp()`, Benachrichtigungen, Planung der Erinnerungen, `AlarmReceiver` (Alarm, Neustart, neue Uhrzeit), `WorkService` (Vordergrunddienst) |
+| [`Backup.kt`](../app/src/main/java/app/planer/Backup.kt) | Backup als ZIP-Datei schreiben, prüfen und übernehmen |
 | [`TodayWidget.kt`](../app/src/main/java/app/planer/TodayWidget.kt) | Widget für den Startbildschirm |
 | [`Markdown.kt`](../app/src/main/java/app/planer/Markdown.kt) | Markdown → `AnnotatedString` für Chat-Antworten |
 | [`Voice.kt`](../app/src/main/java/app/planer/Voice.kt) | Spracheingabe: Modell-Download mit SHA-256-Prüfung, Aufnahme (`AudioRecord`), Aufruf der nativen Erkennung |
@@ -110,6 +111,7 @@ CREATE TABLE IF NOT EXISTS items (
 | `remove(kind, id)` | Löscht. `true`, wenn etwas gelöscht wurde. Eine Einkaufsliste oder ein Trainingsplan wird in einer Transaktion samt Inhalt gelöscht. |
 | `removeAll(kind, ids)` | Mehrere auf einmal: eine Transaktion und eine Änderungsmeldung. |
 | `record(into) { … }` | Hängt jede Änderung im Block als `Change` (JSON vorher/nachher) an `into` an. |
+| `export()` / `replaceAll(items)` | Alle Einträge für ein Backup lesen bzw. ersetzen, mit denselben IDs, in einer Transaktion. Unbrauchbare lässt `replaceAll` weg und zählt sie. |
 | `undo(changes)` | Nimmt sie rückwärts zurück, mit denselben IDs. Was seither erneut geändert wurde, bleibt; dann `false`. |
 
 Jede erfolgreiche Änderung erhöht `version`. Danach läuft `onChange(kind)` (Erinnerungen neu planen, Widget auffrischen). Ungültige Eingaben lösen eine `IllegalArgumentException` aus und ändern nichts.
@@ -125,13 +127,15 @@ Gespeichert wird höchstens, was Android wieder lesen kann (600.000 Zeichen je E
 | plans | `name` | – |
 | fitness | `exercise`, `day` | `plan` ist die `id` eines Eintrags aus `plans`, sonst wie `list` (Standardname „Mein Plan“); `day` ∈ Mo…So; `sets`, `reps`, `weight` nur als Zahl |
 | calendar | `title`, `start` | `start` per `LocalDateTime.parse` lesbar (`yyyy-MM-ddTHH:mm[:ss]`); `remind_min` nur als Zahl; `repeat` aus `Repeat`, `until` und `skip` als Datum, mindestens ein Termin bleibt übrig |
-| tasks | `title` | `due` als Datum, `remind_at` als Datum mit Uhrzeit |
+| tasks | `title` | `due` als Datum, `remind_at` als Datum mit Uhrzeit; `repeat` aus `Repeat` und nur mit `due` oder `remind_at` |
 | memory | `text` | höchstens 500 Zeichen |
 | notes | `title` oder `text` | `edited` (letzte Änderung) setzt `Store` bei jedem Speichern selbst |
 
 **Übernahme alter Daten:** `load` ordnet Artikel ohne `list` und Übungen ohne `plan` (Versionen mit nur einer Liste) der ersten Liste bzw. dem ersten Plan zu. Welche Einträge zu welcher Gruppe gehören, steht in `Store.GROUPS`.
 
 **Serien:** Ein wiederkehrender Termin ist ein einziger Eintrag. `occurrences(e, from)` berechnet seine Termine bei jedem Lesen, immer vom ersten aus, damit der 31. nach dem Februar wieder der 31. ist. `agenda(events, from, to)` löst einen Zeitraum auf; Kalender, Heute-Tab, Widget und `list_items` nutzen dieselbe Funktion. Einzeln gelöschte Tage stehen in `skip` (`skipOccurrence`).
+
+**Wiederkehrende Aufgaben:** Anders als bei Terminen gibt es immer nur die nächste. `completeTask` verschiebt beim Abhaken `due` und `remind_at` auf den nächsten Termin nach heute und setzt `done` zurück, egal ob Oberfläche, Agent oder Benachrichtigung abhakt. `series_start` hält den ersten Tag fest, damit der 31. nach dem Februar wieder der 31. ist.
 
 ### Chatverlauf
 
@@ -323,11 +327,20 @@ Mit dem gemeinsamen ggml war die Stimme im Emulator rund anderthalbmal so langsa
 
 ---
 
+### Backup-Datei
+
+`Backup` schreibt eine ZIP-Datei an den Ort, den der Nutzer in der Dateiauswahl von Android wählt (keine Berechtigung nötig):
+
+- `tellday.json`: `{version, created, chats (Anzahl), settings, items: [{id, kind, data}]}`. In `settings` stehen nur die Schlüssel aus `Backup.SETTINGS` und die Schnittstellen **ohne** `key`.
+- `chats/<Zeitstempel>.json`: die Chat-Dateien, wie sie auf dem Gerät liegen.
+
+`read` prüft Kennung, Version und Anzahl der Chats und legt die Chats in `no_backup/restore/` ab, ohne etwas zu ändern. Erst nach der Rückfrage ersetzt `restore` die Einträge und übernimmt die Chats (`Agent.adopt`). Neue Einstellungen, die mitkommen sollen, in `Backup.SETTINGS` eintragen. Ändert sich das Format unverträglich, `VERSION` erhöhen.
+
 ## Benachrichtigungen und Erinnerungen
 
 **Kanal:** ein Kanal `planer` mit Standard-Wichtigkeit, angelegt bei jeder Benachrichtigung (idempotent).
 
-**`Notify.show(ctx, title, text, tap?, id?)`:** zeigt eine Benachrichtigung mit `BigTextStyle`. Antippen öffnet `tap` (z. B. eine Datei) oder die App.
+**`Notify.show(ctx, title, text, tap?, id?, buttons?)`:** zeigt eine Benachrichtigung mit `BigTextStyle`. Antippen öffnet `tap` (z. B. eine Datei) oder die App. `buttons` gehen an den `AlarmReceiver`.
 
 **`Notify.sync(ctx, edited)`** ist der einzige Weg, auf dem Erinnerungen erscheinen. Er läuft in `initApp` (App-Start, Alarm, Neustart, neue Uhrzeit oder Zeitzone) und nach jeder Änderung an Terminen oder Aufgaben (`edited = true`):
 
@@ -338,7 +351,9 @@ Mit `edited` gilt nur die letzte Minute als „seit dem letzten Aufruf“: Ein T
 
 `setExactAndAllowWhileIdle` stellt den Alarm. Wirft das System `SecurityException` (keine Exact-Alarm-Erlaubnis), nimmt `sync` `setAndAllowWhileIdle` (ungenau). `sync` sperrt auf `Store`, weil es aus `Store`-Funktionen heraus aufgerufen wird; ein eigenes Schloss könnte sich mit diesem verklemmen.
 
-**`AlarmReceiver`** ruft nur `initApp` und frischt das Widget auf.
+**Knöpfe:** „Erledigt“ setzt `done`, „In 1 Stunde nochmal“ setzt `snoozed` am Eintrag (`Notify.pressed`). `sync` behandelt `snoozed` wie eine weitere Erinnerung, so übersteht sie einen Neustart, und der Takt einer Serie bleibt. Für Termine berechnet `snoozedStart` daraus, welcher einer Serie gemeint war. Wird eine Aufgabe in der App abgehakt oder verschoben, nimmt `sync` ihre alte Benachrichtigung weg, sonst hakte „Erledigt“ gleich den nächsten Termin ab.
+
+**`AlarmReceiver`** ruft `initApp`, führt gedrückte Knöpfe aus und frischt das Widget auf.
 
 ### Widget
 
@@ -369,7 +384,7 @@ Mit `edited` gilt nur die letzte Minute als „seit dem letzten Aufruf“: Ein T
 - `App()`: `Scaffold` mit `NavigationBar` (6 Tabs, Beschriftung in fester Größe, weil sie sonst auf schmalen Handys nicht nebeneinander passt). Der Inhalt bekommt `padding` + `consumeWindowInsets` + `imePadding`, damit Edge-to-Edge (targetSdk 35) und Tastatur korrekt funktionieren.
 - Jeder Tab ist eine Composable-Funktion. Dialoge (`FitnessDialog`, `EventDialog`, `ModelDialog` usw.) nutzen `AlertDialog`, Eingaben mit „Speichern“ über den gemeinsamen Rahmen `EditDialog`, eine Auswahl über `ChoiceDialog`, Rückfragen über `Confirm`.
 - **Heute:** `TodayTab` fasst Termine, Aufgaben, Training und Einkauf zusammen. `EventRow` und `EventDialog` teilt er sich mit dem Kalender.
-- **Rückgängig:** Löschen in der Oberfläche läuft über `delete(text) { … }`; `App()` zeigt danach die Snackbar.
+- **Rückgängig:** Löschen in der Oberfläche läuft über `delete(text) { … }`, Abhaken wiederkehrender Aufgaben über `check`; `App()` zeigt danach die Snackbar.
 - **Datum und Uhrzeit:** `DateField` und `TimeField` öffnen die Auswahl von Material 3.
 - **Mehrere Listen/Pläne:** `GroupTab` ist der gemeinsame Rahmen für Einkauf und Fitness (auswählen, anlegen, umbenennen, löschen).
 - **Notizen:** `NoteGrid` zeigt Karten im Staggered Grid, gruppiert nach `edited` (Heute, Letzte 7 Tage, Älter). `NoteEditor` füllt den ganzen Tab und speichert ohne Knopf: beim Verlassen (`onDispose`, also auch beim Tabwechsel) und bei `ON_STOP`. Lässt sich nicht speichern (Speicher voll), bleibt der Editor mit dem Text offen.
@@ -411,7 +426,8 @@ Keine Speicher- oder Foto-Berechtigung: `MediaStore.Downloads` und der Foto-Pick
 | Eingaben vom Modell | Werden validiert (`Store.validate`), URLs auf http(s) begrenzt, Dateinamen bereinigt | – |
 | Prompt-Injection | Webinhalte und Bilder gehen ungefiltert ans Modell, das alle Listen ändern kann (im Chat rückgängig zu machen). Das Gedächtnis ist nach einem Web-Tool bis zur nächsten Nutzer-Nachricht gesperrt. Hinausschicken kann es Daten per `fetch_url` nicht: erlaubt sind nur ganze Adressen aus `web_search` oder aus Nutzer-Nachrichten (`Chat.mayFetch`). Der zweite Weg nach außen ist die Suche: Der Suchtext geht an DuckDuckGo, aber ohne `!` und `\`, die an andere Seiten weiterleiten würden. Andere Links in Antworten zeigen ihre volle Adresse | Bestätigung vor Löschen, Tool-Freigaben pro Sitzung |
 | Datenabfluss | An den Anbieter gehen Chatverlauf, Bilder und alles, was der Agent per Tool liest | vertrauenswürdigen/lokalen Anbieter wählen |
-| Backup | Einträge können in die Cloud-Sicherung gelangen. Einstellungen samt API-Key sind ausgeschlossen (`res/xml/backup_rules.xml`, `data_extraction_rules.xml`), Chats liegen außerhalb | `android:allowBackup="false"`, wenn auch Einträge nicht gesichert werden sollen |
+| Backup-Datei | Unverschlüsselt, mit Notizen und Chats, aber ohne API-Keys. Beim Einlesen werden Einträge validiert und nur Chat-Namen der Form `<Zahl>.json` angenommen | Verschlüsselung mit Passwort |
+| Android-Sicherung | Einträge können in die Cloud-Sicherung gelangen. Einstellungen samt API-Key sind ausgeschlossen (`res/xml/backup_rules.xml`, `data_extraction_rules.xml`), Chats liegen außerhalb | `android:allowBackup="false"`, wenn auch Einträge nicht gesichert werden sollen |
 
 ---
 
@@ -433,12 +449,16 @@ Keine Speicher- oder Foto-Berechtigung: `MediaStore.Downloads` und der Foto-Pick
 | `StoreTest.repeatingEventsFallOnTheRightDays` | Alle Wiederholungen, Monatsende, Schaltjahr, letzter Tag; jeder Tag einzeln ergibt dasselbe wie der Zeitraum |
 | `StoreTest.singleDaysOfASeriesCanBeDeleted` | `skip`, und die Serie verschwindet mit ihrem letzten Termin |
 | `StoreTest.invalidSeriesTasksAndMemoriesAreRejected` | Validierung der neuen Felder |
+| `StoreTest.repeatingTasksMoveToTheirNextDayWhenDone` | Nächster Termin nach dem Abhaken: Monatsende, zu spät erledigt, verschoben, Erinnerung wandert mit |
+| `StoreTest.aBackupReplacesAllEntriesAndCanBeUndone` | `export`/`replaceAll`: gleiche IDs, Altdaten, Unbrauchbares, ganz oder gar nicht, Rückgängig |
 | `StoreTest.undoRestoresEverythingButLaterChanges` | Rückgängig samt Listen mit Inhalt, spätere Änderungen des Nutzers bleiben |
 | `StoreTest.manyAreDeletedWithOneChangeAndCanBeRestored` | `removeAll` meldet eine Änderung, Rückgängig holt alles zurück |
 | `StoreTest.widgetShowsTheDay` | Zeilen des Widgets |
 | `StoreTest.toolDefinitionsAreValidJson` | `TOOLS` ist gültiges JSON mit 9 Funktionen, Objekte haben `properties` |
 | `AgentToolsTest.oneAlarmAlwaysWaitsForTheNextReminder` | Der eine Alarm steht auf der nächsten Erinnerung, auch bei Serien, Aufgaben, nach Erledigen, Löschen und Zurückholen |
 | `AgentToolsTest.missedRemindersComeExactlyOnce` | Verpasstes kommt nach dem Neustart genau einmal, beim Anlegen schon Vergangenes nicht |
+| `AgentToolsTest.remindersCanBeTickedOffOrPostponed` | Knöpfe in Erinnerungen, auch bei Serien, nach Abhaken in der App und nach dem Löschen |
+| `AgentToolsTest.aBackupBringsEverythingButTheKeysToANewPhone` | Backup ohne API-Keys, neuere Chats bleiben, kaputte Dateien ändern nichts |
 | `AgentToolsTest.aClockSetBackDoesNotSilenceReminders` | Nach Korrektur einer falschen Uhr kommen Erinnerungen wieder |
 | `AgentToolsTest.travellingEastDoesNotSwallowReminders` | Nach einem Zeitzonenwechsel fällt keine Erinnerung aus |
 | `AgentToolsTest.widgetFitsItsHeightAndTurnsThePageAtMidnight` | Zeilen je nach Höhe und Schriftgröße, neuer Inhalt um Mitternacht |

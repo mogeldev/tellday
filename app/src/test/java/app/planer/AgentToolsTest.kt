@@ -120,6 +120,120 @@ class AgentToolsTest {
         assertEquals(0, nm.size())
     }
 
+    private fun buttons(id: Int) = nm.getNotification(id)?.actions.orEmpty().map { "${it.title}" }
+    /** Tippt auf den Knopf, wie Android es täte. */
+    private fun press(id: Int, label: String) = AlarmReceiver().onReceive(app, shadowOf(nm.getNotification(id).actions.first { "${it.title}" == label }.actionIntent).savedIntent)
+
+    @Test
+    fun remindersCanBeTickedOffOrPostponed() {
+        start()
+        val now = LocalDateTime.now().withNano(0)
+        fun entry(id: Int, kind: String = "tasks") = Store.list(kind).first { it.getInt("id") == id }
+        fun <T> soon(change: () -> T): T { lastSync(now.minusMinutes(1)); return change() } // was gerade fällig wird, meldet die App sofort
+        fun task(repeat: String? = null) = soon { Store.add("tasks", JSONObject().put("title", "x").put("remind_at", "$now").put("repeat", repeat)).getInt("id") }
+        val once = task()
+        val weekly = task("weekly")
+        assertEquals(listOf("Erledigt", "In 1 Stunde nochmal"), buttons(once))
+        press(once, "Erledigt")
+        assertTrue(entry(once).getBoolean("done"))
+        assertNull(nm.getNotification(once))
+        press(weekly, "Erledigt")
+        assertEquals("${now.plusWeeks(1)}", entry(weekly).getString("remind_at"))
+        assertNull(nm.getNotification(weekly))
+
+        val later = task("weekly")
+        press(later, "In 1 Stunde nochmal")
+        assertNull(nm.getNotification(later))
+        assertEquals(3600.0, (alarm()!! - millis(now)) / 1000.0, 10.0)
+        assertEquals("$now", entry(later).getString("remind_at")) // der Takt der Serie verschiebt sich nicht
+        // Eine Stunde später
+        soon { Store.update("tasks", later, JSONObject().put("snoozed", "$now").put("remind_at", "${now.minusHours(1)}")) }
+        assertEquals("Aufgabe", text(later))
+        // In der App abgehakt: Die alte Benachrichtigung darf kein zweites Mal weiterzählen
+        Store.update("tasks", later, JSONObject().put("done", true))
+        assertNull(nm.getNotification(later))
+        assertFalse(entry(later).has("snoozed"))
+
+        // Termine: nur verschieben, und nur, wenn sie danach noch kommen
+        fun event(start: LocalDateTime, min: Int, repeat: String? = null) = soon { Store.add("calendar", JSONObject().put("title", "x").put("start", "$start").put("remind_min", min).put("repeat", repeat)).getInt("id") }
+        assertEquals(emptyList<String>(), buttons(event(now.plusMinutes(15), 15)))
+        val trip = event(now.plusDays(2).minusWeeks(3), 2880, "daily") // jeden Tag, jeweils zwei Tage vorher
+        val shown = text(trip)
+        press(trip, "In 1 Stunde nochmal")
+        assertNull(nm.getNotification(trip))
+        val at = LocalDateTime.parse(entry(trip, "calendar").getString("snoozed"))
+        assertTrue(alarm()!! <= millis(at))
+        Store.onChange = {}
+        // Eine Stunde vorgespult: Alles liegt eine Stunde früher
+        Store.update("calendar", trip, JSONObject().put("start", "${now.plusDays(2).minusWeeks(3).minusHours(1)}").put("snoozed", "${at.minusHours(1)}"))
+        lastSync(now.minusMinutes(1))
+        Notify.sync(app)
+        assertEquals(shown!!.substringBefore(" um"), text(trip)!!.substringBefore(" um")) // derselbe Tag, nicht der nächstliegende
+        press(trip, "In 1 Stunde nochmal")
+        Store.remove("calendar", trip)
+        Notify.pressed(app, Notify.SNOOZE, trip) // inzwischen gelöscht: nichts passiert
+        Notify.pressed(app, Notify.DONE, 9999)
+    }
+
+    @Test
+    fun aBackupBringsEverythingButTheKeysToANewPhone() {
+        start()
+        val home = Provider("77", "Daheim", "http://10.0.0.1/v1", "geheim-123")
+        Agent.saveProviders(app, listOf(home))
+        Agent.rememberModel(app, Model("77", "m", 0))
+        Agent.choosePersona(app, Persona.COACH)
+        Agent.prefs(app).edit().putString("speech_model", "PARAKEET").commit()
+        Store.add("notes", JSONObject().put("text", "Notiz"))
+        fun chat(id: Long, text: String) = Chat(File(app.noBackupFilesDir, "chats/$id.json")).apply { history.add(message(text)); save(id) }
+        chat(1000, "alt")
+        val grown = chat(2000, "kurz")
+        val file = java.io.ByteArrayOutputStream().also { Backup.write(app, it) }.toByteArray()
+        val content = java.util.zip.ZipInputStream(file.inputStream()).use { z -> generateSequence { z.nextEntry }.joinToString { it.name + String(z.readBytes()) } }
+        assertTrue(content.contains("Daheim"))
+        assertFalse(content.contains("geheim-123"))
+
+        // Neues Handy: eigene Notiz, eigener Chat, und einer der Chats ging hier schon weiter
+        Agent.chats.toList().filter { it != grown }.forEach(Agent::delete)
+        grown.history.add(message("länger"))
+        grown.save(3000)
+        chat(4000, "nur hier")
+        Agent.saveProviders(app, emptyList())
+        Agent.choosePersona(app, Persona.STANDARD)
+        Agent.prefs(app).edit().putString("speech_model", "SMALL").commit()
+        Store.replaceAll(JSONArray())
+        Store.add("notes", JSONObject().put("text", "wird ersetzt"))
+
+        // Kaputte Dateien ändern nichts
+        val headOnly = java.io.ByteArrayOutputStream().also { out ->
+            java.util.zip.ZipInputStream(file.inputStream()).use { z -> java.util.zip.ZipOutputStream(out).use { o -> o.putNextEntry(java.util.zip.ZipEntry(z.nextEntry!!.name)); z.copyTo(o) } }
+        }.toByteArray()
+        for (bad in listOf(ByteArray(0), "Hallo".toByteArray(), file.copyOf(file.size / 2), headOnly)) assertThrows(Exception::class.java) { Backup.read(app, bad.inputStream()) }
+        val b = Backup.read(app, file.inputStream())
+        assertEquals("wird ersetzt", Store.list("notes").single().getString("text"))
+
+        assertEquals(0, Backup.restore(app, b))
+        assertEquals("Notiz", Store.list("notes").single().getString("text"))
+        assertEquals(home.copy(key = ""), Agent.providers.single())
+        assertEquals("m", Agent.lastModel!!.id)
+        assertEquals(Persona.COACH, Agent.persona)
+        assertEquals("SMALL", Agent.prefs(app).getString("speech_model", null)) // hängt vom Handy ab
+        fun saved(id: Long) = Agent.chats.single { it.id == "$id.json" }.apply { open() }.history.map { it.getString("content") }
+        assertEquals(listOf("alt"), saved(1000))
+        assertEquals(listOf("kurz", "länger"), saved(2000))
+        assertEquals(listOf("nur hier"), saved(4000))
+        assertEquals(3, Agent.chats.size)
+
+        // Noch einmal, mit eingetragenem Key: Er bleibt, und nichts verdoppelt sich
+        Agent.saveProviders(app, listOf(home))
+        Backup.restore(app, Backup.read(app, file.inputStream()))
+        assertEquals(listOf(home), Agent.providers)
+        assertEquals(3, Agent.chats.size)
+
+        Agent.chats.toList().forEach(Agent::delete)
+        Agent.saveProviders(app, emptyList())
+        Agent.choosePersona(app, Persona.STANDARD)
+    }
+
     @Test
     fun travellingEastDoesNotSwallowReminders() {
         val home = java.util.TimeZone.getDefault()
@@ -533,6 +647,8 @@ class AgentToolsTest {
         assertTrue(add("tasks", """"remind_min":5""").startsWith("Fehler"))
         assertTrue(add("tasks", """"repeat":"daily"""").startsWith("Fehler"))
         assertFalse(add("tasks", """"repeat":null""").startsWith("Fehler"))
+        assertTrue(add("tasks", """"due":"2030-01-01","repeat":"daily","until":"2030-01-05"""").startsWith("Fehler"))
+        assertFalse(add("tasks", """"due":"2030-01-01","repeat":"daily"""").startsWith("Fehler"))
         assertEquals(1, JSONArray(Agent.runTool(app, "list_items", """{"kind":"calendar","query":"WEEKLY"}""", chat)).length()) // Suchwort
     }
 

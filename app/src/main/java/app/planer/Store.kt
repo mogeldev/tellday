@@ -12,12 +12,13 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 
-/** Wiederholung eines Termins, im Feld "repeat" als [key]. */
+/** Wiederholung eines Termins oder einer Aufgabe, im Feld "repeat" als [key]. */
 enum class Repeat(val title: String, val step: Long, val unit: ChronoUnit) {
     DAILY("Täglich", 1, ChronoUnit.DAYS),
     WEEKLY("Wöchentlich", 1, ChronoUnit.WEEKS),
     BIWEEKLY("Alle 2 Wochen", 2, ChronoUnit.WEEKS),
     MONTHLY("Monatlich", 1, ChronoUnit.MONTHS),
+    QUARTERLY("Alle 3 Monate", 3, ChronoUnit.MONTHS),
     YEARLY("Jährlich", 1, ChronoUnit.YEARS);
 
     val key = name.lowercase()
@@ -103,9 +104,7 @@ object Store {
         item.keys().asSequence().filter { item.isNull(it) || it == "id" }.toList().forEach { item.remove(it) }
         validate(kind, item)
         complete(kind, item)
-        val data = json(item)
-        val id = db().insertOrThrow("items", null, ContentValues().apply { put("kind", kind); put("data", data) }).toInt()
-        log?.add(Change(kind, id, null, data))
+        val id = insert(kind, item)
         changed(kind)
         return item.put("id", id)
     }
@@ -114,7 +113,7 @@ object Store {
     fun update(kind: String, id: Int, fields: JSONObject): JSONObject? {
         val merged = list(kind).find { it.getInt("id") == id } ?: return null
         fields.keys().forEach { if (fields.isNull(it)) merged.remove(it) else merged.put(it, fields.get(it)) } // null entfernt das Feld; eine fremde id verwirft write
-        validate(kind, merged)
+        validate(kind, merged, fields)
         complete(kind, merged)
         write(kind, id, merged)
         changed(kind)
@@ -170,6 +169,38 @@ object Store {
         return all
     }
 
+    /** Alle Einträge als [{id, kind, data}] für ein Backup. */
+    @Synchronized
+    fun export(): JSONArray = db().rawQuery("SELECT id, kind, data FROM items ORDER BY id", null).use { c ->
+        JSONArray(generateSequence { if (c.moveToNext()) JSONObject().put("id", c.getInt(0)).put("kind", c.getString(1)).put("data", JSONObject(c.getString(2))) else null }.toList())
+    }
+
+    /**
+     * Ersetzt alle Einträge durch die aus [export], ganz oder gar nicht. Die IDs bleiben, Chats und Listen verweisen darauf.
+     * Liefert, wie viele fehlen, weil die Oberfläche mit ihnen abstürzte (Datei von Hand geändert).
+     */
+    @Synchronized
+    fun replaceAll(items: JSONArray): Int {
+        val rows = (0 until items.length()).map(items::getJSONObject)
+        var kept = 0
+        transaction {
+            // Artikel vor ihrer Liste löschen und nach ihr anlegen: [undo] läuft rückwärts
+            for (kind in KINDS.reversed()) list(kind).forEach { delete(kind, it.getInt("id")) }
+            for (kind in KINDS) for (row in rows.filter { it.optString("kind") == kind }) {
+                val item = row.getJSONObject("data")
+                try {
+                    require(row.getInt("id") > 0)
+                    GROUPS[kind]?.let { require(item.has(it.key)) }
+                    validate(kind, item, JSONObject()) // nichts Neues: Was ältere Versionen erlaubten, bleibt erlaubt
+                } catch (_: Exception) { continue }
+                insert(kind, item, row.getInt("id"))
+                kept++
+            }
+        }
+        KINDS.forEach(::changed)
+        return rows.size - kept
+    }
+
     private fun transaction(block: () -> Unit) {
         val db = db()
         db.beginTransaction()
@@ -193,6 +224,15 @@ object Store {
         db().delete("items", "id = ?", arrayOf("$id"))
     }
 
+    /** [id] null: die nächste freie. */
+    private fun insert(kind: String, item: JSONObject, id: Int? = null): Int {
+        item.remove("id")
+        val data = json(item)
+        val new = db().insertOrThrow("items", null, ContentValues().apply { put("id", id); put("kind", kind); put("data", data) }).toInt()
+        log?.add(Change(kind, new, null, data))
+        return new
+    }
+
     private fun write(kind: String, id: Int, item: JSONObject) {
         item.remove("id")
         val data = json(item)
@@ -209,9 +249,10 @@ object Store {
 
     private fun newGroup(g: Group) = add(g.kind, JSONObject().put("name", g.defaultName))
 
-    /** Felder, die der Store selbst setzt: letzte Änderung einer Notiz (danach sortiert die Übersicht), Liste/Plan, wenn eindeutig. */
+    /** Felder, die der Store selbst setzt: letzte Änderung einer Notiz (danach sortiert die Übersicht), nächster Tag einer Aufgabe, Liste/Plan, wenn eindeutig. */
     private fun complete(kind: String, item: JSONObject) {
         if (kind == "notes") item.put("edited", LocalDateTime.now().withNano(0).toString())
+        if (kind == "tasks") completeTask(item)
         val g = GROUPS[kind] ?: return
         if (item.has(g.key)) return
         val groups = list(g.kind)
@@ -219,14 +260,35 @@ object Store {
         item.put(g.key, (groups.firstOrNull() ?: newGroup(g)).getInt("id"))
     }
 
+    /** Eine erledigte Aufgabe mit "repeat" rückt samt Erinnerung auf ihren nächsten Tag nach heute und ist wieder offen. */
+    private fun completeTask(item: JSONObject) {
+        if (item.optBoolean("done")) item.remove("snoozed")
+        val repeat = Repeat.of(item)
+        if (repeat != null && !item.has("due") && item.has("remind_at")) item.put("due", item.getString("remind_at").substringBefore('T'))
+        if (repeat == null || !item.has("due")) {
+            item.remove("repeat")
+            item.remove("series_start")
+            return
+        }
+        if (!item.optBoolean("done")) return
+        val due = LocalDate.parse(item.getString("due"))
+        fun series(start: String) = JSONObject().put("start", "${start}T00:00").put("repeat", repeat.key)
+        // Vom ersten Tag aus rechnen, sonst bliebe der 31. nach dem Februar für immer der 28. Hat jemand den Tag verschoben, beginnt die Serie dort neu
+        val first = item.optString("series_start").takeIf { it.isNotEmpty() && occurrences(series(it), due).first().toLocalDate() == due } ?: "$due"
+        val next = occurrences(series(first), maxOf(due, LocalDate.now()).plusDays(1)).first().toLocalDate()
+        item.put("done", false).put("due", "$next").put("series_start", first)
+        if (item.has("remind_at")) item.put("remind_at", LocalDateTime.parse(item.getString("remind_at")).plusDays(ChronoUnit.DAYS.between(due, next)).toString())
+    }
+
     private fun checkKind(kind: String) = require(kind in KINDS) { "Unbekannte Liste '$kind', erlaubt: $KINDS" }
 
-    private fun validate(kind: String, item: JSONObject) {
+    /** [sent]: was davon gerade neu ist. Ältere Versionen erlaubten mehr, solche Einträge müssen sich weiter abhaken lassen. */
+    private fun validate(kind: String, item: JSONObject, sent: JSONObject = item) {
         REQUIRED.getValue(kind).forEach { require(item.optString(it).isNotBlank()) { "Feld '$it' fehlt" } }
         if (kind == "notes") require(item.optString("title").isNotBlank() || item.optString("text").isNotBlank()) { "Feld 'title' oder 'text' fehlt" }
         if (kind == "calendar") {
             require(isTime(item.opt("start"))) { "start muss das Format yyyy-MM-ddTHH:mm haben" }
-            if (item.has("repeat")) requireNotNull(Repeat.of(item)) { "repeat muss einer von ${Repeat.entries.map { it.key }} sein" }
+            if (item.has("repeat")) requireRepeat(item)
             if (item.has("until")) require(isDate(item.get("until"))) { "until muss das Format yyyy-MM-dd haben" }
             if (item.has("skip")) require((item.get("skip") as? JSONArray)?.let { a -> (0 until a.length()).all { isDate(a.get(it)) } } == true) { "skip muss eine Liste von Daten yyyy-MM-dd sein" }
             // sonst läge ein Termin in der Datenbank, den kein Tag anzeigt
@@ -235,15 +297,23 @@ object Store {
         if (kind == "tasks") {
             if (item.has("due")) require(isDate(item.get("due"))) { "due muss das Format yyyy-MM-dd haben" }
             if (item.has("remind_at")) require(isTime(item.get("remind_at"))) { "remind_at muss das Format yyyy-MM-ddTHH:mm haben" }
+            if (item.has("series_start")) require(isDate(item.get("series_start"))) { "series_start muss das Format yyyy-MM-dd haben" }
+            if (!sent.isNull("repeat")) {
+                requireRepeat(item)
+                require(item.has("due") || item.has("remind_at")) { "Eine Aufgabe mit repeat braucht due, den ersten Tag" }
+            }
         }
+        if (item.has("snoozed")) require(isTime(item.get("snoozed"))) { "snoozed muss das Format yyyy-MM-ddTHH:mm haben" }
         if (kind == "memory") require(item.getString("text").length <= MAX_MEMORY) { "text darf höchstens $MAX_MEMORY Zeichen haben" } // geht mit jeder Anfrage an die KI
         // Text wie "8-12" zeigt die Oberfläche sonst als 0 an
         val numbers = listOf("remind_min") + if (kind == "fitness") listOf("sets", "reps", "weight") else emptyList()
-        numbers.forEach { if (item.has(it)) require(item.opt(it) is Number && item.getLong(it) in Int.MIN_VALUE..Int.MAX_VALUE) { "$it muss eine Zahl sein" } }
+        numbers.forEach { if (item.has(it) && (it == "remind_min" || sent.has(it))) require(item.opt(it) is Number && item.getLong(it) in Int.MIN_VALUE..Int.MAX_VALUE) { "$it muss eine Zahl sein" } }
         if (kind == "fitness") require(item.getString("day") in DAYS) { "day muss einer von $DAYS sein" }
         val g = GROUPS[kind] ?: return
         if (item.has(g.key)) require(list(g.kind).any { it.get("id") == item.get(g.key) }) { "${g.key} muss die id eines Eintrags aus '${g.kind}' sein" }
     }
+
+    private fun requireRepeat(item: JSONObject) = requireNotNull(Repeat.of(item)) { "repeat muss einer von ${Repeat.entries.map { it.key }} sein" }
 
     // Jahre wie +999999999 kann der Wecker nicht umrechnen, die App stürzte dann bei jedem Start ab
     private fun isDate(v: Any?) = runCatching { LocalDate.parse(v as String).year in 1..9999 }.getOrDefault(false)

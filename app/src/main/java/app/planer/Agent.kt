@@ -84,7 +84,7 @@ val TOOLS = JSONArray(
 [
  {"type":"function","function":{"name":"list_items","description":"Alle Einträge einer Liste lesen. Bei calendar mit from und to (yyyy-MM-dd): nur die Termine in diesem Zeitraum, Serien in einzelne Termine aufgelöst. Mit query: nur Einträge, die diesen Text enthalten (bei vielen Notizen).",
   "parameters":{"type":"object","properties":{"kind":$KIND,"query":{"type":"string"},"from":{"type":"string"},"to":{"type":"string"}},"required":["kind"]}}},
- {"type":"function","function":{"name":"add_item","description":"Einen Eintrag (item) oder mehrere derselben Liste auf einmal (items) anlegen, z. B. alle Zutaten eines Rezepts. Felder je Liste: lists {name} (Einkaufslisten), shopping {list (id aus lists), name, qty, done} (Artikel einer Liste), plans {name} (Trainingspläne), fitness {plan (id aus plans), exercise, day (Mo..So), sets, reps, weight} (Übungen eines Plans), calendar {title, start 'yyyy-MM-ddTHH:mm', remind_min (optional, Minuten vorher -> Push-Erinnerung), note, repeat (optional: daily, weekly, biweekly, monthly, yearly), until (optional, letzter Tag der Serie 'yyyy-MM-dd'), skip (optional, Liste ausfallender Tage ['yyyy-MM-dd'])}, tasks {title, due (optional, fällig am 'yyyy-MM-dd'), remind_at (optional, 'yyyy-MM-ddTHH:mm' -> Push-Erinnerung), note, done} (Aufgaben), notes {title, text} (mindestens eins davon), memory {text} (dein Gedächtnis: Dauerhaftes über den Nutzer, gilt in allen Chats).",
+ {"type":"function","function":{"name":"add_item","description":"Einen Eintrag (item) oder mehrere derselben Liste auf einmal (items) anlegen, z. B. alle Zutaten eines Rezepts. Felder je Liste: lists {name} (Einkaufslisten), shopping {list (id aus lists), name, qty, done} (Artikel einer Liste), plans {name} (Trainingspläne), fitness {plan (id aus plans), exercise, day (Mo..So), sets, reps, weight} (Übungen eines Plans), calendar {title, start 'yyyy-MM-ddTHH:mm', remind_min (optional, Minuten vorher -> Push-Erinnerung), note, repeat (optional: daily, weekly, biweekly, monthly, quarterly, yearly), until (optional, letzter Tag der Serie 'yyyy-MM-dd'), skip (optional, Liste ausfallender Tage ['yyyy-MM-dd'])}, tasks {title, due (optional, fällig am 'yyyy-MM-dd'), remind_at (optional, 'yyyy-MM-ddTHH:mm' -> Push-Erinnerung), repeat (optional, wie bei calendar, braucht due: Mit done true rückt die Aufgabe auf ihren nächsten Termin und ist wieder offen), note, done} (Aufgaben), notes {title, text} (mindestens eins davon), memory {text} (dein Gedächtnis: Dauerhaftes über den Nutzer, gilt in allen Chats).",
   "parameters":{"type":"object","properties":{"kind":$KIND,"item":$FIELDS,"items":{"type":"array","items":$FIELDS}},"required":["kind"]}}},
  {"type":"function","function":{"name":"update_item","description":"Felder eines Eintrags ändern (nur die angegebenen; Felder wie bei add_item). Namen in remove entfernen diese Felder ganz, z. B. remind_min.",
   "parameters":{"type":"object","properties":{"kind":$KIND,"id":{"type":"integer"},"fields":$FIELDS,"remove":{"type":"array","items":{"type":"string"}}},"required":["kind","id"]}}},
@@ -186,6 +186,9 @@ class Chat(path: File) {
     }
 
     fun delete() = file.delete()
+
+    /** Der gespeicherte Stand, z. B. für ein Backup. */
+    fun bytes(): ByteArray = file.readFully()
 
     /** Modell für diesen Chat wählen, neue Chats starten auch damit. */
     fun choose(ctx: Context, m: Model) {
@@ -538,6 +541,19 @@ object Agent {
         if (current == chat) openLatest()
     }
 
+    /** Übernimmt eine Chat-Datei aus einem Backup, außer es gibt den Chat hier schon in einem neueren Stand. */
+    fun adopt(file: File) {
+        val old = chats.find { it.id == file.name }
+        val new = Chat(file)
+        if (!new.readHead() || old != null && (old.busy || old.updated >= new.updated)) return
+        val target = File(dir, file.name)
+        if (!file.renameTo(target)) throw IOException("Chat „${new.title}“ lässt sich nicht speichern")
+        val chat = Chat(target).apply { readHead() }
+        chats.remove(old)
+        chats.add(chat)
+        if (old != null && current == old) open(chat)
+    }
+
     fun prefs(ctx: Context) = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
     var providers by mutableStateOf<List<Provider>>(emptyList())
@@ -667,7 +683,7 @@ object Agent {
             p.url.trimEnd('/') + "/chat/completions",
             body.toString(),
             bearer(p.key),
-            headers = if (hostName(p.url) == "opencode.ai") mapOf("x-opencode-session" to session, "User-Agent" to "Tellday/1.1") else emptyMap(),
+            headers = if (hostName(p.url) == "opencode.ai") mapOf("x-opencode-session" to session, "User-Agent" to "Tellday/1.2") else emptyMap(),
             onLine = onText?.let { say -> { line -> chunk(line)?.optJSONObject("delta")?.let { d -> (d.opt("content") as? String)?.takeIf(String::isNotEmpty)?.let(say) } } },
             onOpen = onOpen,
         )
@@ -775,9 +791,9 @@ object Agent {
         if ((name == "add_item" || name == "update_item") && a.optString("kind") == "memory")
             require(!chat.readWeb()) { "Nach web_search/fetch_url ist das Gedächtnis gesperrt, bis der Nutzer wieder schreibt" }
         // Nur hier und nicht in Store.validate: Ältere Einträge mit so einem Feld müssen sich weiter abhaken lassen
-        val useless = when (a.optString("kind")) { "calendar" -> listOf("remind_at"); "tasks" -> listOf("remind_min", "repeat"); else -> emptyList() }
+        val useless = when (a.optString("kind")) { "calendar" -> listOf("remind_at"); "tasks" -> listOf("remind_min", "until", "skip"); else -> emptyList() }
         fun checked(entry: JSONObject) = entry.also { e ->
-            useless.find { !e.isNull(it) }?.let { error("'$it' wirkt bei ${a.getString("kind")} nicht. Termine kennen remind_min und repeat, Aufgaben remind_at") }
+            useless.find { !e.isNull(it) }?.let { error("'$it' wirkt bei ${a.getString("kind")} nicht. Termine kennen remind_min, repeat, until und skip, Aufgaben remind_at und repeat") }
         }
         fun add(entry: JSONObject) = saved(Store.record(chat.changes) { Store.add(a.getString("kind"), checked(entry)) })
         when (name) {

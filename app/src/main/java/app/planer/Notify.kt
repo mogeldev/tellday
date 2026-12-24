@@ -9,6 +9,7 @@ import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.graphics.drawable.Icon
 import android.os.PowerManager
 import org.json.JSONObject
 import java.io.File
@@ -42,8 +43,13 @@ fun initApp(ctx: Context) {
 
 object Notify {
     const val CHANNEL = "planer"
+    /** Knöpfe in Erinnerungen, [AlarmReceiver] führt sie aus. */
+    const val DONE = "app.planer.DONE"
+    const val SNOOZE = "app.planer.SNOOZE"
+    private val LATER = SNOOZE to "In 1 Stunde nochmal"
 
-    fun show(ctx: Context, title: String, text: String, tap: Intent? = null, id: Int = System.currentTimeMillis().toInt()) {
+    /** [buttons]: Aktion und Beschriftung, sie gelten für den Eintrag [id]. */
+    fun show(ctx: Context, title: String, text: String, tap: Intent? = null, id: Int = System.currentTimeMillis().toInt(), buttons: List<Pair<String, String>> = emptyList()) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Tellday", NotificationManager.IMPORTANCE_DEFAULT))
         val pi = PendingIntent.getActivity(
@@ -59,13 +65,41 @@ object Notify {
                 .setStyle(Notification.BigTextStyle().bigText(text))
                 .setContentIntent(pi)
                 .setAutoCancel(true)
+                .apply {
+                    for ((action, label) in buttons) {
+                        val press = PendingIntent.getBroadcast(ctx, id, Intent(ctx, AlarmReceiver::class.java).setAction(action).putExtra("id", id), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+                        addAction(Notification.Action.Builder(null as Icon?, label, press).build())
+                    }
+                }
                 .build(),
         )
     }
 
     fun remind(ctx: Context, e: JSONObject, start: LocalDateTime) {
         val pattern = if (start.toLocalDate() == LocalDate.now()) "'Termin um' HH:mm" else "'Termin am' EEEE, d. MMMM 'um' HH:mm"
-        show(ctx, e.getString("title"), start.format(DateTimeFormatter.ofPattern(pattern, Locale.GERMAN)), id = e.getInt("id"))
+        // Nur wenn der Termin dann noch bevorsteht
+        val buttons = if (start > LocalDateTime.now().plusHours(1)) listOf(LATER) else emptyList()
+        show(ctx, e.getString("title"), start.format(DateTimeFormatter.ofPattern(pattern, Locale.GERMAN)), id = e.getInt("id"), buttons = buttons)
+    }
+
+    /** Ein Knopf in der Erinnerung an den Eintrag [id]. Gibt es ihn nicht mehr, verschwindet nur die Benachrichtigung. */
+    fun pressed(ctx: Context, action: String, id: Int) {
+        ctx.getSystemService(NotificationManager::class.java).cancel(id)
+        if (action == DONE) Store.update("tasks", id, JSONObject().put("done", true))
+        else {
+            val kind = listOf("tasks", "calendar").find { k -> Store.list(k).any { it.getInt("id") == id } } ?: return
+            Store.update(kind, id, JSONObject().put("snoozed", LocalDateTime.now().plusHours(1).withNano(0).toString()))
+        }
+    }
+
+    /** Wann der Eintrag nach „In 1 Stunde nochmal“ wieder erinnert. */
+    private fun snoozed(e: JSONObject): Long? = if (e.has("snoozed")) millis(LocalDateTime.parse(e.getString("snoozed"))) else null
+
+    /** Der Termin, dessen Erinnerung verschoben wurde: der letzte, der eine Stunde vorher schon gemeldet war. null: inzwischen verlegt oder vorbei. */
+    private fun snoozedStart(e: JSONObject): LocalDateTime? {
+        val at = LocalDateTime.parse(e.getString("snoozed"))
+        val reported = at.minusHours(1).plusMinutes(e.optLong("remind_min"))
+        return occurrences(e, at.toLocalDate()).takeWhile { it <= reported }.lastOrNull { it > at && it > LocalDateTime.now().minusHours(1) }
     }
 
     /** Erinnerungen eines Termins nach [since]: Zeitpunkt in Epoch-Millis und Start des Termins. */
@@ -94,13 +128,18 @@ object Notify {
             // Termine, die schon über eine Stunde laufen, nicht mehr melden
             val recent = maxOf(since, now - 3_600_000 - e.optLong("remind_min") * 60_000)
             reminders(e, recent).takeWhile { it.first <= now }.forEach { remind(ctx, e, it.second) }
+            if (snoozed(e)?.let { it in since + 1..now } == true) snoozedStart(e)?.let { remind(ctx, e, it) }
         }
-        val tasks = Store.list("tasks").filter { it.has("remind_at") && !it.optBoolean("done") }
-            .map { millis(LocalDateTime.parse(it.getString("remind_at"))) to it }
-        tasks.filter { it.first in since + 1..now }.forEach { (_, t) -> show(ctx, t.getString("title"), "Aufgabe", id = t.getInt("id")) }
+        val (done, open) = Store.list("tasks").partition { it.optBoolean("done") }
+        val tasks = open.flatMap { t -> listOfNotNull(if (t.has("remind_at")) millis(LocalDateTime.parse(t.getString("remind_at"))) else null, snoozed(t)).map { it to t } }
+        // In der App abgehakt oder verschoben: Die alte Erinnerung ginge sonst noch einmal auf „Erledigt“
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        val shown = nm.activeNotifications.map { it.id }.toSet()
+        (done + tasks.filter { it.first > now }.map { it.second }).map { it.getInt("id") }.filter { it in shown }.forEach(nm::cancel)
+        tasks.filter { it.first in since + 1..now }.forEach { (_, t) -> show(ctx, t.getString("title"), "Aufgabe", id = t.getInt("id"), buttons = listOf(DONE to "Erledigt", LATER)) }
         prefs.edit().putLong("reminded_until", now).putString("reminded_zone", zone.id).apply()
 
-        val next = events.mapNotNull { reminders(it, now).firstOrNull()?.first } + tasks.map { it.first }.filter { it > now } +
+        val next = events.mapNotNull { reminders(it, now).firstOrNull()?.first } + (tasks.map { it.first } + events.mapNotNull(::snoozed)).filter { it > now } +
             if (TodayWidget.exists(ctx)) listOf(millis(LocalDate.now().plusDays(1).atStartOfDay())) else emptyList() // neuer Tag, neuer Inhalt
         val am = ctx.getSystemService(AlarmManager::class.java)
         val pi = PendingIntent.getBroadcast(ctx, 0, Intent(ctx, AlarmReceiver::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -164,10 +203,11 @@ class WorkService : Service() {
     }
 }
 
-/** Wecker, Neustart, neue Uhrzeit (auch zurückgestellt, sonst schwiege sync bis zur alten Zeit) oder Zeitzone: [initApp] zeigt Fälliges und plant neu. */
+/** Wecker, Neustart, neue Uhrzeit (auch zurückgestellt, sonst schwiege sync bis zur alten Zeit) oder Zeitzone: [initApp] zeigt Fälliges und plant neu. Dazu die Knöpfe in Erinnerungen. */
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         initApp(ctx)
+        intent.action?.takeIf { it == Notify.DONE || it == Notify.SNOOZE }?.let { Notify.pressed(ctx, it, intent.getIntExtra("id", 0)) }
         TodayWidget.update(ctx)
     }
 }

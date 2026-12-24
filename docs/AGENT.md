@@ -148,7 +148,7 @@ Wichtig ist immer: Die **Base-URL endet vor** `/chat/completions`, meist auf `/v
 
 **DeepSeek:** verlangt bei Anfragen mit Tools zu jeder früheren Antwort deren Gedankengang (`reasoning_content`), sonst HTTP 400. Heißt das Modell „…deepseek…“, schickt die App ihn mit und setzt `…` ein, wo er fehlt (z. B. nach einem Modellwechsel).
 
-**OpenCode:** Die Modellauswahl zeigt nur Modelle, die Chat Completions können; GPT, Claude und Gemini laufen dort über andere Schnittstellen. Kostenlose Modelle gibt OpenCode nur für die eigene App frei (HTTP 403). OpenCode Go ist laut Anbieter für Programmier-Agenten gedacht, andere Nutzung kann er einschränken. An `opencode.ai` schickt die App zusätzlich `x-opencode-session` (Dateiname des Chats, eine Zeitangabe) und die Kennung `Tellday/1.1`.
+**OpenCode:** Die Modellauswahl zeigt nur Modelle, die Chat Completions können; GPT, Claude und Gemini laufen dort über andere Schnittstellen. Kostenlose Modelle gibt OpenCode nur für die eigene App frei (HTTP 403). OpenCode Go ist laut Anbieter für Programmier-Agenten gedacht, andere Nutzung kann er einschränken. An `opencode.ai` schickt die App zusätzlich `x-opencode-session` (Dateiname des Chats, eine Zeitangabe) und die Kennung `Tellday/1.2`.
 
 **Hinweise für lokale Server**
 
@@ -318,14 +318,18 @@ Alle Einträge sind JSON-Objekte. Neben den Pflichtfeldern dürfen beliebige wei
 | `shopping` | `name` | `list` (id aus `lists`, Pflicht bei mehreren Listen), `qty` (Text), `done` (bool) | `{"list":1,"name":"Eier","qty":"10 Stück","done":false}` |
 | `plans` | `name` | – | `{"name":"Oberkörper"}` |
 | `fitness` | `exercise`, `day` | `plan` (id aus `plans`, Pflicht bei mehreren Plänen), `sets` (int), `reps` (int), `weight` (kg, Zahl) | `{"plan":3,"exercise":"Kniebeuge","day":"Mo","sets":4,"reps":8,"weight":60}` |
-| `calendar` | `title`, `start` | `remind_min` (Zahl, Text wird abgelehnt), `note` (Text), `repeat` (`daily`, `weekly`, `biweekly`, `monthly`, `yearly`), `until` (letzter Tag, `yyyy-MM-dd`), `skip` (Liste ausfallender Tage) | `{"title":"Müll","start":"2026-12-28T07:00","repeat":"biweekly","remind_min":720}` |
-| `tasks` | `title` | `due` (`yyyy-MM-dd`), `remind_at` (`yyyy-MM-ddTHH:mm`), `note`, `done` (bool) | `{"title":"Steuer","due":"2027-01-31","remind_at":"2027-01-30T18:00"}` |
+| `calendar` | `title`, `start` | `remind_min` (Zahl, Text wird abgelehnt), `note` (Text), `repeat` (`daily`, `weekly`, `biweekly`, `monthly`, `quarterly`, `yearly`), `until` (letzter Tag, `yyyy-MM-dd`), `skip` (Liste ausfallender Tage) | `{"title":"Müll","start":"2026-12-28T07:00","repeat":"biweekly","remind_min":720}` |
+| `tasks` | `title` | `due` (`yyyy-MM-dd`), `remind_at` (`yyyy-MM-ddTHH:mm`), `repeat` (wie bei `calendar`), `note`, `done` (bool) | `{"title":"Blumen gießen","due":"2027-01-03","remind_at":"2027-01-03T18:00","repeat":"weekly"}` |
 | `notes` | `title` oder `text` | das jeweils andere; `edited` (letzte Änderung) setzt die App | `{"title":"Ideen","text":"…"}` |
 | `memory` | `text` (höchstens 500 Zeichen) | – | `{"text":"isst vegetarisch"}` |
 
+Setzt der Agent (oder der Nutzer) bei einer Aufgabe mit `repeat` `done` auf `true`, rückt sie auf ihren nächsten Termin nach heute und ist wieder offen. Die Antwort auf `update_item` enthält das neue `due`. Fehlt `due`, gilt der Tag aus `remind_at`.
+
+Zwei Felder setzt die App selbst: `series_start` (erster Tag einer wiederkehrenden Aufgabe) und `snoozed` (wann sie nach „In 1 Stunde nochmal“ wieder erinnert).
+
 Hat der Agent seit der letzten Nutzer-Nachricht `web_search` oder `fetch_url` benutzt, lehnt die App `add_item` und `update_item` für `memory` ab, damit eine präparierte Webseite dort nichts hinterlegt.
 
-Ebenso lehnt sie Felder ab, die nichts bewirken würden: `remind_at` bei `calendar`, `remind_min` und `repeat` bei `tasks`.
+Ebenso lehnt sie Felder ab, die nichts bewirken würden: `remind_at` bei `calendar`, `remind_min`, `until` und `skip` bei `tasks`.
 
 ### Validierung
 
@@ -337,7 +341,7 @@ Vor jedem Speichern prüft die App:
 - `fitness.sets`, `fitness.reps`, `fitness.weight` und `remind_min` sind Zahlen, wenn sie gesetzt sind. Text wie `"8-12"` wird abgelehnt.
 - `shopping.list` ist die `id` einer vorhandenen Einkaufsliste, `fitness.plan` die eines vorhandenen Plans.
 - `calendar`: `repeat`, `until` und `skip` sind gültig, und es bleibt mindestens ein Termin übrig.
-- `tasks.due` und `tasks.remind_at` haben das genannte Format.
+- `tasks.due` und `tasks.remind_at` haben das genannte Format, und mit `repeat` ist eins davon gesetzt.
 - `kind` ist einer der acht Werte aus der Tabelle oben.
 
 Ungültige Einträge werden **nicht** gespeichert. Das Modell erhält z. B. `Fehler: start muss das Format yyyy-MM-ddTHH:mm haben` und kann korrigieren.
@@ -375,6 +379,7 @@ Ein Termin mit `remind_min` löst eine Benachrichtigung `remind_min` Minuten vor
 **Aufgaben und Gedächtnis**
 
 - „Ich muss bis Freitag die Steuer machen, erinnere mich Donnerstag um 18 Uhr.“
+- „Ich muss alle 3 Monate den Wasserfilter wechseln, das nächste Mal am 1. Februar.“
 - „Was ist diese Woche noch offen?“
 - „Merk dir, dass ich keine Nüsse vertrage.“
 
@@ -406,6 +411,6 @@ Ein Termin mit `remind_min` löst eine Benachrichtigung `remind_min` Minuten vor
 - **Websuche:** hängt vom HTML-Aufbau von DuckDuckGo ab (siehe [web_search](#web_search)).
 - **Webseiten:** kein JavaScript, höchstens 8000 Zeichen.
 - **PDF:** reiner Text ohne Formatierung, Bilder oder Tabellen.
-- **Serien:** nur die fünf Wiederholungen oben, nicht z. B. „jeden ersten Montag im Monat“. Eine Änderung gilt für die ganze Serie. Aufgaben wiederholen sich nicht.
+- **Serien:** nur die sechs Wiederholungen oben, nicht z. B. „jeden ersten Montag im Monat“. Eine Änderung gilt für die ganze Serie. Bei Aufgaben gibt es keinen letzten Tag.
 - **Bilder:** eins pro Nachricht, max. 1024 px. Der Agent kann Bilder lesen, aber nicht erzeugen.
 - **Vertrauen:** Inhalte aus dem Web und aus Bildern landen ungefiltert beim Modell. Eine präparierte Webseite könnte das Modell zu ungewollten Aktionen verleiten (Prompt-Injection), etwa Einträge zu löschen. Änderungen lassen sich im Chat rückgängig machen. Das Gedächtnis ist nach einem Web-Tool bis zu deiner nächsten Nachricht gesperrt. Über `fetch_url` kann sie Daten nicht hinausschicken (siehe [fetch_url](#fetch_url)). Der Agent hat keinen Zugriff außerhalb der App-Daten, der Dateien im Download-Ordner und des Internets.

@@ -44,9 +44,10 @@ Die Startseite zeigt deinen Tag: Termine, Aufgaben, das Training aus dem gewähl
 
 **Aufgaben**
 
-- **Neue Aufgabe:** **+** oben rechts. Nur der Name ist Pflicht. Fälligkeit, Erinnerung (Tag und Uhrzeit) und Notiz sind optional.
+- **Neue Aufgabe:** **+** oben rechts. Nur der Name ist Pflicht. Fälligkeit, Wiederholung, Erinnerung (Tag und Uhrzeit) und Notiz sind optional.
+- **Wiederkehrende Aufgaben** (↻), z. B. jeden Sonntag Blumen gießen oder alle 3 Monate den Filter wechseln: Nach dem Abhaken kommt die Aufgabe samt Erinnerung zum nächsten Termin wieder. Unten steht kurz, wann das ist, mit **Rückgängig** für den Fehltipp. Hast du mehrere Termine verpasst, geht es nach dem Abhaken mit dem nächsten nach heute weiter.
 - Offene Aufgaben sind sortiert nach *Überfällig*, *Heute fällig*, *Demnächst* und *Ohne Datum*.
-- **Erledigen:** Kästchen antippen. Erledigte verschwinden hinter „Erledigte zeigen“, dort kannst du sie auch alle löschen. Für Erledigtes kommt keine Erinnerung mehr.
+- **Erledigen:** Kästchen antippen. Erledigte ohne Wiederholung verschwinden hinter „Erledigte zeigen“, dort kannst du sie auch alle löschen. Für Erledigtes kommt keine Erinnerung mehr.
 - **Bearbeiten:** Aufgabe antippen. **Löschen:** Mülleimer.
 
 **Widget**
@@ -71,7 +72,7 @@ Der Chat-Tab ist die Zentrale: Alles, was die anderen Tabs können, kann der Age
 - Antworttext lässt sich durch langes Drücken markieren und kopieren.
 - Hat der Agent im Web gesucht, stehen unter seiner Antwort die Seiten **„Aus dem Web“**: zuerst die, die er gelesen hat, dann weitere Treffer. Antippen öffnet sie im Browser deines Handys. Auch Adressen im Antworttext lassen sich antippen.
 - Erzeugt der Agent eine Datei, erscheint im Verlauf ein Chip **„Öffnen: Download/…“**.
-- Das Zahnrad **⚙** oben rechts auf jedem Tab öffnet die Einstellungen der ganzen App: KI-Schnittstellen, Spracheingabe, Telefonieren, Gedächtnis und Persönlichkeit. Das Menü **⋮** daneben betrifft nur den offenen Chat.
+- Das Zahnrad **⚙** oben rechts auf jedem Tab öffnet die Einstellungen der ganzen App: KI-Schnittstellen, Spracheingabe, Telefonieren, Gedächtnis, Persönlichkeit und Backup. Das Menü **⋮** daneben betrifft nur den offenen Chat.
 - **⚙ → KI-Schnittstellen** zeigt alle eingetragenen Anbieter: antippen zum Ändern oder Löschen, unten einen weiteren hinzufügen.
 
 **Stoppen, Nochmal, Rückgängig**
@@ -290,7 +291,7 @@ Der Agent kann auch Übungen außerhalb des Katalogs eintragen (z. B. „Hip Thr
 - **Felder:**
   - *Titel* (Pflicht)
   - *Datum* und *Uhrzeit*: antippen und auswählen
-  - *Wiederholung*: täglich, wöchentlich, alle 2 Wochen, monatlich oder jährlich. *Letzter Tag* ist optional, ohne ihn läuft die Serie weiter.
+  - *Wiederholung*: täglich, wöchentlich, alle 2 Wochen, monatlich, alle 3 Monate oder jährlich. *Letzter Tag* ist optional, ohne ihn läuft die Serie weiter.
   - *Erinnerung*: Minuten vorher. **Leer = keine Erinnerung**, `0` = zur Startzeit. Liegt der Zeitpunkt schon in der Vergangenheit, warnt der Dialog.
   - *Notiz* (optional)
 - **Bearbeiten:** Termin antippen. Auch das Datum lässt sich ändern, der Termin wandert dann auf den neuen Tag.
@@ -315,7 +316,7 @@ In der Liste zeigt 🔔 an, wie viele Minuten vorher erinnert wird. Sind Benachr
 
 ## Rückgängig
 
-Nach dem Löschen von Artikeln, Aufgaben, Terminen, Übungen, Notizen, Listen, Plänen oder Gedächtnis-Einträgen steht unten etwa 10 Sekunden lang **Rückgängig**. Gelöschte Chats und KI-Schnittstellen lassen sich nicht zurückholen.
+Nach dem Löschen von Artikeln, Aufgaben, Terminen, Übungen, Notizen, Listen, Plänen oder Gedächtnis-Einträgen, nach dem Abhaken wiederkehrender Aufgaben und nach dem Einlesen eines Backups steht unten etwa 10 Sekunden lang **Rückgängig**. Gelöschte Chats und KI-Schnittstellen lassen sich nicht zurückholen.
 
 ---
 
@@ -330,6 +331,12 @@ Die App verschickt Benachrichtigungen lokal auf dem Gerät, ohne Server:
 | Agent ruft `notify` auf | Titel und Text vom Agenten | die App |
 | Auftrag im Hintergrund gescheitert | Titel des Chats und der Fehler | die App |
 | Datei gespeichert | „Datei gespeichert – Download/name“ | die Datei in einer passenden App |
+
+**Knöpfe in Erinnerungen**
+
+- **Erledigt** hakt die Aufgabe ab, ohne die App zu öffnen.
+- **In 1 Stunde nochmal** erinnert später noch einmal. Bei Terminen gibt es den Knopf nur, wenn der Termin dann noch bevorsteht. Wiederholungen bleiben in ihrem Takt.
+- Siehst du die Knöpfe nicht, ziehe die Benachrichtigung mit dem Finger auf.
 
 **Zuverlässigkeit der Erinnerungen**
 
@@ -356,7 +363,12 @@ Der Agent speichert Dateien über das Tool `create_file` im öffentlichen Ordner
 ## Daten, Backup, Zurücksetzen
 
 - Einträge, Chatverlauf und Einstellungen liegen ausschließlich im privaten Speicher der App. Details in [ARCHITEKTUR.md](ARCHITEKTUR.md#datenhaltung).
-- **Kein Sync** zwischen Geräten. Ist die Android-Datensicherung (Google One/Gerätesicherung) aktiv, werden Listen, Termine und Notizen dort üblicherweise mitgesichert. **Einstellungen nicht,** weil darin die API-Keys stehen: Auf einem neuen Handy trägst du die KI-Schnittstellen neu ein. **Chats und Sprachmodelle auch nicht:** Android sichert höchstens 25 MB je App, mit vielen Fotos in Chats würde sonst gar nichts mehr gesichert. Auf ein neues Handy ziehen Chats deshalb nicht mit um.
+- **Kein Sync** zwischen Geräten. Ist die Android-Datensicherung (Google One/Gerätesicherung) aktiv, werden Listen, Termine und Notizen dort üblicherweise mitgesichert. **Einstellungen nicht,** weil darin die API-Keys stehen: Auf einem neuen Handy trägst du die KI-Schnittstellen neu ein. **Chats und Sprachmodelle auch nicht:** Android sichert höchstens 25 MB je App, mit vielen Fotos in Chats würde sonst gar nichts mehr gesichert. Auf ein neues Handy nimmst du Chats mit einem Backup aus der App mit (siehe unten).
+- **Backup speichern:** **⚙ → Backup → Backup speichern**, dann den Ort wählen, z. B. Download oder deine Cloud. Die ZIP-Datei enthält alle Einträge, Chats samt Bildern und Einstellungen. **Nicht dabei** sind API-Keys, die geladenen Sprachmodelle und die Wahl des Sprachmodells. Die Datei ist nicht verschlüsselt, heb sie also sicher auf.
+- **Backup einlesen:** **⚙ → Backup → Backup einlesen**. Die App zeigt zuerst, von wann das Backup ist und was darin steckt.
+  - Einträge und Einstellungen werden **ersetzt**. Direkt danach lassen sich die Einträge mit **Rückgängig** zurückholen, die Einstellungen nicht.
+  - Chats kommen dazu. Gibt es einen Chat schon, bleibt der neuere Stand.
+  - KI-Schnittstellen kommen ohne API-Key zurück: Trag ihn unter **⚙ → KI-Schnittstellen** wieder ein. Schnittstellen, die auf dem Handy schon eingerichtet sind, behalten ihren Key.
 - **Alles zurücksetzen:** *Einstellungen → Apps → Tellday → Speicher → Daten löschen*. Das entfernt Einträge, Chat, Einstellungen und das Sprachmodell (wird bei Bedarf neu geladen). Dateien im Download-Ordner bleiben.
 - **Deinstallieren** löscht die App-Daten ebenfalls, die Dateien im Download-Ordner bleiben.
 
@@ -389,4 +401,5 @@ Der Agent speichert Dateien über das Tool `create_file` im öffentlichen Ordner
 | „Telefonat beendet: Ein anderer Anruf läuft“ | Eine andere App hält den Ton fest | Anruf dort beenden |
 | Im Telefonat endet dein Satz nicht | Musik, Fernseher oder Stimmen im Raum: Die App hört keine Pause | in die Mitte tippen, wenn du fertig bist |
 | „Das hat leider nicht geklappt.“ | Die KI hat einen Fehler gemeldet, er steht darunter und danach im Chat | siehe `Fehler: …` oben |
+| „Backup: Das ist kein Backup von Tellday“ oder „… unvollständig“ | falsche oder beim Kopieren abgeschnittene Datei | andere Datei wählen oder neu kopieren; in der App hat sich nichts geändert |
 | Diktat sehr langsam | älteres Gerät, lange Aufnahme | kürzere Abschnitte diktieren |

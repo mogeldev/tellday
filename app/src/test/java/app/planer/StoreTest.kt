@@ -1,6 +1,7 @@
 package app.planer
 
 import android.database.sqlite.SQLiteDatabase
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -188,6 +189,69 @@ class StoreTest {
         rejected("memory", JSONObject().put("text", "x".repeat(MAX_MEMORY + 1)))
         assertTrue(Store.KINDS.all { Store.list(it).isEmpty() })
         Store.add("tasks", JSONObject().put("title", "x").put("due", "2026-01-05").put("remind_at", "2026-01-05T08:00"))
+    }
+
+    @Test
+    fun repeatingTasksMoveToTheirNextDayWhenDone() {
+        Store.load(File.createTempFile("repeat", ".db").apply { delete() })
+        fun task(due: Any?, repeat: String?, remind: String? = null) = Store.add("tasks", JSONObject().put("title", "x").put("due", due?.toString()).put("repeat", repeat).put("remind_at", remind)).getInt("id")
+        fun change(id: Int, key: String, value: Any) = Store.update("tasks", id, JSONObject().put(key, value))!!
+        fun done(id: Int) = change(id, "done", true).also { assertFalse(it.optBoolean("done")) }.getString("due")
+
+        // Der 31. wird im Februar zum 28., im März aber wieder zum 31. Die Erinnerung behält ihren Abstand
+        val rent = task("2030-01-31", "monthly", "2030-01-30T18:00")
+        assertEquals(listOf("2030-02-28", "2030-03-31", "2030-04-30"), List(3) { done(rent) })
+        assertEquals("2030-04-29T18:00", Store.list("tasks").single().getString("remind_at"))
+        change(rent, "due", "2030-05-10") // verschoben: Ab hier zählt der neue Tag
+        assertEquals("2030-06-10", done(rent))
+        assertEquals("2030-04-01", done(task("2030-01-01", "quarterly")))
+
+        // Zu spät erledigt: nicht alle verpassten Tage nachholen, aber im Takt bleiben
+        val today = LocalDate.now()
+        assertEquals("${today.plusDays(4)}", done(task(today.minusDays(10), "weekly")))
+        assertEquals("${today.plusDays(1)}", done(task(today, "daily")))
+
+        assertTrue(change(task("2030-01-01", null), "done", true).getBoolean("done")) // ohne Wiederholung wie bisher
+        val reminded = task(null, "weekly", "2030-01-05T18:00")
+        assertEquals("2030-01-05", Store.list("tasks").first { it.getInt("id") == reminded }.getString("due"))
+        assertThrows(IllegalArgumentException::class.java) { task(null, "weekly") }
+        assertThrows(IllegalArgumentException::class.java) { task("2030-01-01", "manchmal") }
+        assertFalse(change(rent, "due", JSONObject.NULL).run { remove("remind_at"); has("series_start") && !has("due") })
+        val undated = task("2030-01-01", "weekly")
+        assertFalse(change(undated, "due", JSONObject.NULL).has("repeat")) // ohne Tag endet die Wiederholung
+        assertTrue(change(undated, "done", true).getBoolean("done"))
+    }
+
+    @Test
+    fun aBackupReplacesAllEntriesAndCanBeUndone() {
+        val f = File.createTempFile("replace", ".db").apply { delete() }
+        Store.load(f)
+        fun all() = Store.export().toString()
+        val list = Store.add("lists", JSONObject().put("name", "Markt")).getInt("id")
+        Store.add("shopping", JSONObject().put("name", "Milch").put("list", list))
+        // Von einer älteren Version: Wiederholungen als Text, eine Aufgabe mit wirkungslosem repeat
+        SQLiteDatabase.openDatabase(f.path, null, 0).use { it.execSQL("""INSERT INTO items (kind, data) VALUES ('plans', '{"name":"A"}'), ('fitness', '{"exercise":"Dips","day":"Di","reps":"8-12","plan":3}'), ('tasks', '{"title":"alt","repeat":"manchmal"}')""") }
+        val backup = all()
+
+        Store.remove("lists", list)
+        val other = Store.add("lists", JSONObject().put("name", "Neu")).getInt("id")
+        Store.add("shopping", JSONObject().put("name", "Brot").put("list", other))
+        val before = all()
+        val changes = mutableListOf<Change>()
+        assertEquals(0, Store.record(changes) { Store.replaceAll(JSONArray(backup)) })
+        assertEquals(backup, all()) // mit denselben IDs
+        assertTrue(Store.undo(changes))
+        assertEquals(before, all())
+
+        // Was die Oberfläche abstürzen ließe, bleibt draußen, der Rest kommt an
+        val broken = """[{"id":1,"kind":"calendar","data":{"title":"x","start":"bald"}},{"id":2,"kind":"shopping","data":{"name":"ohne Liste"}},{"id":3,"kind":"neu","data":{}},{"id":4,"kind":"notes","data":{"text":"gut"}}]"""
+        assertEquals(3, Store.replaceAll(JSONArray(broken)))
+        assertEquals(listOf("gut"), Store.list("notes").map { it.getString("text") })
+        assertThrows(Exception::class.java) { Store.replaceAll(JSONArray("""[{"id":9,"kind":"notes","data":{"text":"a"}},{"id":9,"kind":"notes","data":{"text":"b"}}]""")) }
+        assertEquals(listOf("gut"), Store.list("notes").map { it.getString("text") }) // ganz oder gar nicht
+        // Alte Einträge lassen sich weiter abhaken
+        Store.replaceAll(JSONArray(backup))
+        assertTrue(Store.update("tasks", Store.list("tasks").single().getInt("id"), JSONObject().put("done", true))!!.getBoolean("done"))
     }
 
     @Test

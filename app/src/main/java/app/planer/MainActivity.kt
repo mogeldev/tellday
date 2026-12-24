@@ -253,6 +253,7 @@ private fun SettingsMenu(onProvidersClosed: () -> Unit = {}) {
     var memory by remember { mutableStateOf(false) }
     var persona by remember { mutableStateOf(false) }
     var calls by remember { mutableStateOf(false) }
+    var backup by rememberSaveable { mutableStateOf(false) } // die Dateiauswahl ist eine andere App, Android kann diese hier währenddessen beenden
     Box {
         IconButton({ open = true }) { Icon(Icons.Default.Settings, "Einstellungen") }
         DropdownMenu(open, { open = false }) {
@@ -261,12 +262,14 @@ private fun SettingsMenu(onProvidersClosed: () -> Unit = {}) {
             DropdownMenuItem({ Text("Telefonieren") }, { open = false; calls = true })
             DropdownMenuItem({ Text("Gedächtnis") }, { open = false; memory = true })
             DropdownMenuItem({ Text("Persönlichkeit") }, { open = false; persona = true })
+            DropdownMenuItem({ Text("Backup") }, { open = false; backup = true })
         }
     }
     if (providers) ProvidersDialog { providers = false; onProvidersClosed() }
     if (speech) SpeechDialog { speech = false }
     if (calls) CallDialog { calls = false }
     if (memory) MemoryDialog { memory = false }
+    if (backup) BackupDialog { backup = false }
     if (persona) ChoiceDialog("Persönlichkeit", "So redet die KI in allen Chats. Was sie tut und darf, bleibt gleich.", Persona.entries, Agent.persona, Persona::title, { persona = false }, Persona::note) { Agent.choosePersona(ctx, it) }
 }
 
@@ -274,7 +277,7 @@ private fun SettingsMenu(onProvidersClosed: () -> Unit = {}) {
 private fun DeleteButton(kind: String, id: Int) =
     IconButton({ delete("Gelöscht") { Store.remove(kind, id) } }) { Icon(Icons.Default.Delete, "Löschen") }
 
-/** Zuletzt in der Oberfläche Gelöschtes, das die Snackbar gerade zum Zurückholen anbietet. */
+/** Zuletzt in der Oberfläche Gelöschtes oder Geändertes, das die Snackbar gerade zum Zurückholen anbietet. */
 private var deleted by mutableStateOf<Pair<String, List<Change>>?>(null)
 
 /** Löscht mit [block] und bietet danach „Rückgängig“ an. */
@@ -754,6 +757,59 @@ private fun MemoryDialog(onDismiss: () -> Unit) {
     }
 }
 
+/** Alles in eine Datei speichern und daraus zurückholen. */
+@Composable
+private fun BackupDialog(onDismiss: () -> Unit) {
+    val ctx = LocalContext.current.applicationContext
+    var working by remember { mutableStateOf(false) }
+    var found by remember { mutableStateOf<Backup.Content?>(null) }
+    fun say(text: String) = Toast.makeText(ctx, text, Toast.LENGTH_LONG).show()
+    // In Agent.scope: Speichern läuft auch zu Ende, wenn der Nutzer den Dialog schließt
+    fun work(block: suspend () -> Unit) {
+        working = true
+        Agent.scope.launch {
+            try { block() } catch (e: Exception) { say("Backup: ${e.message}") } finally { working = false }
+        }
+    }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri != null) work {
+            withContext(Dispatchers.IO) { Backup.save(ctx, uri) }
+            say("Backup gespeichert")
+            onDismiss()
+        }
+    }
+    val load = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) work { found = withContext(Dispatchers.IO) { Backup.read(ctx, ctx.contentResolver.openInputStream(uri) ?: error("Datei lässt sich nicht öffnen")) } }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Backup") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Speichert alle Einträge, Chats und Einstellungen in einer Datei, z. B. für ein neues Handy. API-Keys sind nicht dabei.")
+                Text("Die Datei ist nicht verschlüsselt: Wer sie hat, kann deine Notizen und Chats lesen.")
+                // Dateitypen vergibt jede Cloud anders, deshalb alle erlauben
+                Button({ save.launch("Tellday-${LocalDate.now()}.zip") }, Modifier.fillMaxWidth(), enabled = !working) { Text("Backup speichern") }
+                OutlinedButton({ load.launch(arrayOf("*/*")) }, Modifier.fillMaxWidth(), enabled = !working) { Text("Backup einlesen") }
+                if (working) LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = { TextButton(onDismiss) { Text("Fertig") } },
+    )
+    found?.let { b ->
+        val entries = b.items.length().let { if (it == 1) "einem Eintrag" else "$it Einträgen" }
+        val chats = b.chats.size.let { if (it == 1) "einem Chat" else "$it Chats" }
+        Confirm("Backup einlesen?", "Backup vom ${b.created.format(DAY)}, ${b.created.format(CLOCK)}, mit $entries und $chats. Es ersetzt alle Listen, Termine, Aufgaben, Pläne, Notizen und das Gedächtnis in der App. Chats kommen dazu.", { found = null }, "Ersetzen") {
+            try {
+                var skipped = 0
+                delete("Backup eingelesen") { skipped = Backup.restore(ctx, b) }
+                if (skipped > 0) say("$skipped Einträge waren unbrauchbar und fehlen")
+                onDismiss()
+            } catch (e: Exception) { say("Backup: ${e.message}") }
+        }
+    }
+}
+
 /** Alle KI-Schnittstellen: anlegen, ändern, löschen. */
 @Composable
 private fun ProvidersDialog(onDismiss: () -> Unit) {
@@ -1124,16 +1180,23 @@ private fun TaskRow(t: JSONObject, onEdit: () -> Unit) {
     val id = t.getInt("id")
     val done = t.optBoolean("done")
     val times = listOfNotNull(
-        if (t.has("due")) LocalDate.parse(t.getString("due")).format(DAY) else null,
+        if (t.has("due")) LocalDate.parse(t.getString("due")).format(DAY) + (Repeat.of(t)?.let { "  ↻ ${it.title}" } ?: "") else null,
         if (t.has("remind_at")) "🔔 " + LocalDateTime.parse(t.getString("remind_at")).let { "${it.format(DAY)}, ${it.format(CLOCK)}" } else null,
     )
     ListItem(
         headlineContent = { Text(t.getString("title"), textDecoration = if (done) TextDecoration.LineThrough else null) },
         supportingContent = textOrNull((times + t.optString("note")).filter { it.isNotBlank() }.joinToString("\n")),
-        leadingContent = { Checkbox(done, { Store.update("tasks", id, JSONObject().put("done", it)) }, Modifier.semantics { contentDescription = t.getString("title") }) },
+        leadingContent = { Checkbox(done, { check(id, it) }, Modifier.semantics { contentDescription = t.getString("title") }) },
         trailingContent = { DeleteButton("tasks", id) },
         modifier = Modifier.clickable(onClickLabel = "Bearbeiten", onClick = onEdit),
     )
+}
+
+/** Eine wiederkehrende Aufgabe springt beim Abhaken nur weiter. Damit ein Fehltipp nicht unbemerkt bleibt, sagt die App das. */
+private fun check(id: Int, done: Boolean) {
+    val changes = mutableListOf<Change>()
+    val t = Store.record(changes) { Store.update("tasks", id, JSONObject().put("done", done)) } ?: return
+    if (done && !t.optBoolean("done")) deleted = "Erledigt, wieder am ${LocalDate.parse(t.getString("due")).format(DAY)}" to changes
 }
 
 /** Warnt, wenn eine Erinnerung um [at] nicht mehr kommt. */
@@ -1147,13 +1210,16 @@ private fun TaskDialog(item: JSONObject, onDismiss: () -> Unit) {
     var title by rememberSaveable { mutableStateOf(item.optString("title")) }
     var due by rememberSaveable { mutableStateOf(if (item.has("due")) LocalDate.parse(item.getString("due")) else null) }
     var remind by rememberSaveable { mutableStateOf(if (item.has("remind_at")) LocalDateTime.parse(item.getString("remind_at")) else null) }
+    var repeat by rememberSaveable { mutableStateOf(Repeat.of(item)) }
     var note by rememberSaveable { mutableStateOf(item.optString("note")) }
     EditDialog(if (item.has("id")) "Aufgabe bearbeiten" else "Neue Aufgabe", title.isNotBlank(), onDismiss, {
         upsert("tasks", item, JSONObject().put("title", title.trim()).put("due", due?.toString() ?: JSONObject.NULL)
-            .put("remind_at", remind?.toString() ?: JSONObject.NULL).put("note", note.trim().ifBlank { JSONObject.NULL }))
+            .put("remind_at", remind?.toString() ?: JSONObject.NULL).put("repeat", repeat?.key ?: JSONObject.NULL).put("note", note.trim().ifBlank { JSONObject.NULL }))
     }) {
         OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { Text("Aufgabe") }, singleLine = true)
-        DateField("Fällig am", due, Modifier.fillMaxWidth(), { due = null }) { due = it }
+        DateField("Fällig am", due, Modifier.fillMaxWidth(), { due = null; repeat = null }) { due = it }
+        RepeatField(repeat) { repeat = it; if (it != null && due == null) due = remind?.toLocalDate() ?: LocalDate.now() } // ohne Tag keine Wiederholung
+        if (repeat != null) Text("Nach dem Abhaken kommt die Aufgabe zum nächsten Termin wieder.", style = MaterialTheme.typography.bodySmall)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             DateField("Erinnerung", remind?.toLocalDate(), Modifier.weight(3f), { remind = null }, due) { remind = it.atTime(remind?.toLocalTime() ?: LocalTime.of(9, 0)) }
             remind?.let { r -> TimeField("Uhrzeit", r.toLocalTime(), Modifier.weight(2f)) { remind = r.toLocalDate().atTime(it) } }
@@ -1308,13 +1374,21 @@ private fun TimeField(label: String, time: LocalTime, modifier: Modifier = Modif
 }
 
 @Composable
+private fun RepeatField(repeat: Repeat?, onPick: (Repeat?) -> Unit) = Box {
+    var menu by remember { mutableStateOf(false) }
+    PickField("Wiederholung", repeat?.title ?: "Nie", null, Modifier.fillMaxWidth()) { menu = true }
+    DropdownMenu(menu, { menu = false }) {
+        (listOf(null) + Repeat.entries).forEach { DropdownMenuItem({ Text(it?.title ?: "Nie") }, { onPick(it); menu = false }) }
+    }
+}
+
+@Composable
 private fun EventDialog(item: JSONObject, onDismiss: () -> Unit) {
     var title by rememberSaveable { mutableStateOf(item.optString("title")) }
     var date by rememberSaveable { mutableStateOf(startOf(item).toLocalDate()) }
     var time by rememberSaveable { mutableStateOf(startOf(item).toLocalTime()) }
     var repeat by rememberSaveable { mutableStateOf(Repeat.of(item)) }
     var until by rememberSaveable { mutableStateOf(if (item.has("until")) LocalDate.parse(item.getString("until")) else null) }
-    var menu by remember { mutableStateOf(false) }
     var remind by rememberSaveable { mutableStateOf(if (item.has("remind_min")) item.getInt("remind_min").toString() else "") }
     var note by rememberSaveable { mutableStateOf(item.optString("note")) }
     val end = until.takeIf { repeat != null }
@@ -1333,12 +1407,7 @@ private fun EventDialog(item: JSONObject, onDismiss: () -> Unit) {
             DateField(if (repeat == null) "Datum" else "Erster Termin", date, Modifier.weight(3f)) { date = it }
             TimeField("Uhrzeit", time, Modifier.weight(2f)) { time = it }
         }
-        Box {
-            PickField("Wiederholung", repeat?.title ?: "Nie", null, Modifier.fillMaxWidth()) { menu = true }
-            DropdownMenu(menu, { menu = false }) {
-                (listOf(null) + Repeat.entries).forEach { DropdownMenuItem({ Text(it?.title ?: "Nie") }, { repeat = it; menu = false }) }
-            }
-        }
+        RepeatField(repeat) { repeat = it }
         if (repeat != null) DateField("Letzter Tag", until, Modifier.fillMaxWidth(), { until = null }, date) { until = it }
         if (!endOk) Text("Bis zu diesem Tag findet kein Termin statt.", color = MaterialTheme.colorScheme.error)
         OutlinedTextField(remind, { remind = it }, label = { Text("Erinnerung, Minuten vorher (leer = keine)") }, isError = !remindOk, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
