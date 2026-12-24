@@ -528,6 +528,8 @@ Keine Speicher- oder Foto-Berechtigung: `MediaStore.Downloads` und der Foto-Pick
 | `LanguageTest.thePhoneDecidesUntilTheUserChooses`, `oldChatsKeepTheirErrorsAndSourcesInBothLanguages` | Vorgabe vom Handy, gespeicherte Wahl, Chats aus der anderen Sprache |
 | `LanguageTest.englishIsSpelledOutForTheVoice`, `anythingCanBeSpokenWithoutCrashing`, `englishSentencesEndWhereTheyShould` | Vorlesen auf Englisch: Zahlen, Uhrzeiten, Daten, Satzenden, Denkpausen |
 | `NoteEditorTest.notesAreSavedOnTabChangeAndWhenLeavingTheApp` | Oberfläche: Notizen speichern von selbst, Änderungen der KI bleiben |
+| `RecipeScreenTest.anOpenRecipeFollowsWhatTheAssistantChanges` | Oberfläche: Ein offenes Rezept und sein Editor vertragen Änderungen der KI, richtige Mengen auf der gewählten Einkaufsliste |
+| `CallTest.streamsOfPickyProvidersKeepEveryToolCall`, `StoreTest.aMovedReminderEndsThePostponedOne` | Tool-Aufrufe ohne Nummer oder mit leerer id, verlegte Erinnerungen |
 | `MarkdownTest.unknownLinksShowTheirAddress` | Links zu unbekannten oder vorgetäuschten Adressen zeigen die Adresse |
 | `MarkdownTest.aCodeBlockOnOneLineKeepsItsText` | Codeblock in einer Zeile |
 | `MarkdownTest.rendersCommonLlmMarkdown` | Überschrift, Listen, fett, Code, Codeblock, Link-Annotation, `2*3*4` bleibt unformatiert |
