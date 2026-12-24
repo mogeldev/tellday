@@ -82,8 +82,26 @@ class NutritionScreenTest {
         tap("Pizza"); type("kcal", "750"); type("Menge in g", "150"); tap("Speichern")
         assertEquals("dinner Pizza 150 null 750 15.25", food()[2])
 
+        // Die KI berichtigt den Eintrag, während er offen ist: Nur die Mahlzeit hat der Nutzer geändert
+        val oats = Store.list("food")[1].getInt("id")
+        tap("Haferflocken zart (Gute Mühle)")
+        Store.update("food", oats, JSONObject().put("kcal", 190)); idle()
+        tap("Snacks"); tap("Speichern")
+        assertEquals("snack Haferflocken zart (Gute Mühle) 50 g 190 6.75", food()[1])
+        Store.update("food", oats, JSONObject().put("kcal", 186).put("meal", "lunch")); idle()
+
+        // Eine langsame Suche darf nichts mehr tauschen, wenn der Nutzer schon von Hand einträgt
+        val release = java.util.concurrent.CountDownLatch(1)
+        val answered = java.util.concurrent.CountDownLatch(1)
+        FoodFacts.host = foodServer { release.await(); answered.countDown(); 200 to """{"product":{"code":"4000000000001","product_name":"Spät","quantity":"1 l","nutriments":{"energy-kcal_100g":1}}}""" }
+        tap("Snacks: Essen hinzufügen"); type("Lebensmittel oder Marke", "4000000000001"); tap("Suchen"); tap("Von Hand eintragen")
+        type("Name", "Keks"); type("kcal", "1")
+        release.countDown(); answered.await(); repeat(5) { Thread.sleep(100); idle() }
+        assertTrue("${texts()}", "Menge in g" in texts() && "Keks" in all().mapNotNull { it.config.getOrNull(SemanticsProperties.EditableText)?.text })
+        tap("Abbrechen"); tap("Zurück")
+
         tap("Antippen, um Tagesziele festzulegen")
-        type("kcal am Tag", "2000"); type("Eiweiß g", "120"); type("Kohlenh. g", "200"); type("Fett g", "70"); type("Zielgewicht in kg", "78,5")
+        type("kcal am Tag", "2.000"); type("Eiweiß g", "120"); type("Kohlenh. g", "200"); type("Fett g", "70"); type("Zielgewicht in kg", "78,5")
         assertTrue(texts().any { "1.910 kcal" in it })
         tap("Speichern")
         assertTrue("${texts()}", texts().containsAll(listOf("1.234", " von 2.000 kcal", "noch 766 kcal", "33 / 120 g")))

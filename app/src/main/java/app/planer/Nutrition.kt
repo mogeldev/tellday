@@ -4,6 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.net.URLEncoder
+import java.text.Normalizer
 import java.time.LocalDate
 import java.time.LocalTime
 
@@ -67,13 +68,20 @@ object FoodFacts {
 
     private fun words(text: String) = WORD.findAll(text).map { it.value.trim('.', ',', '-') }.toList()
 
+    /** Bekannte Marken heißen dort „gut-gunstig“ und „dr-oetker“, andere wie eingetragen, meist groß: „Kölln“. */
+    private fun brandNames(words: List<String>): Set<String> {
+        val plain = Normalizer.normalize(words.joinToString("-").lowercase().replace("ß", "ss"), Normalizer.Form.NFD).replace(Regex("""\p{M}+"""), "").replace(Regex("""[^\p{L}\p{N}]+"""), "-").trim('-')
+        return setOf(plain, words.joinToString(" ") { it.replaceFirstChar(Char::uppercase) })
+    }
+
     /** Treffer mit bekannter Energie, ohne die ein Eintrag nichts nützt. Ein Strichcode findet genau sein Produkt, auch ohne Nährwerte. Blockiert. */
     fun search(query: String): List<Product> {
         val q = query.trim()
         if (BARCODE.matches(q)) return listOfNotNull(product(q))
-        val words = words(q).ifEmpty { return emptyList() }
-        // Marken durchsucht der Dienst nicht mit. Bekannte heißen dort „milbona“, andere wie eingetragen, meist groß
-        val terms = words.joinToString(" ") { w -> "(\"$w\"" + setOf(w.lowercase(), w.replaceFirstChar(Char::uppercase)).joinToString("") { " OR brands:\"xx:$it\"" } + ")" }
+        val words = words(q).take(8).ifEmpty { return emptyList() }
+        // Marken durchsucht der Dienst nicht mit, und er kennt sie nur im Ganzen: Jedes Wort darf auch Teil einer Marke aus bis zu drei Wörtern sein
+        val brands = words.indices.flatMap { i -> (i..minOf(i + 2, words.lastIndex)).map { i..it } }.associateWith { brandNames(words.slice(it)) }
+        val terms = words.withIndex().joinToString(" ") { (i, w) -> "(\"$w\"" + brands.filterKeys { i in it }.values.flatten().joinToString("") { " OR brands:\"xx:$it\"" } + ")" }
         val res = get(host.ifEmpty { "https://search.openfoodfacts.org" } + "/search?page_size=100&sort_by=-unique_scans_n&langs=${tr("de", "en")}&fields=$FIELDS&q=" + URLEncoder.encode(terms, "UTF-8"))
         val a = JSONObject(res).optJSONArray("hits") ?: JSONArray()
         val wanted = words.map { it.lowercase() }.toSet()
@@ -94,10 +102,10 @@ object FoodFacts {
         return if (res.trimStart().startsWith("{")) res else throw busy
     }
 
-    /** null: Eintrag ohne Namen. */
+    /** null: Eintrag ohne Namen. Namen kürzen: Jeder kann dort beliebig Langes eintragen, und es landet im Tagebuch und bei der KI. */
     fun parse(p: JSONObject): Product? {
         fun text(vararg keys: String) = keys.firstNotNullOfOrNull { k -> if (p.isNull(k)) null else p.optString(k).replace(Regex("""\s+"""), " ").trim().ifEmpty { null } }
-        val name = text(tr("product_name_de", "product_name_en"), "product_name", tr("product_name_en", "product_name_de")) ?: return null
+        val name = text(tr("product_name_de", "product_name_en"), "product_name", tr("product_name_en", "product_name_de"))?.take(100) ?: return null
         val n = p.optJSONObject("nutriments") ?: JSONObject()
         // Zahlen kommen auch als Text; Unmögliches haben Nutzer vertippt
         fun number(key: String, max: Double) = n.optDouble(key).takeIf { it in 0.0..max }
@@ -105,7 +113,7 @@ object FoodFacts {
         val per100 = listOf("kcal" to kcal, "protein" to number("proteins_100g", 100.0), "carbs" to number("carbohydrates_100g", 100.0), "fat" to number("fat_100g", 100.0))
             .mapNotNull { (k, v) -> v?.let { k to round(it) } }.toMap()
         val drink = p.optString("product_quantity_unit") == "ml" || Regex("""\d\s*(ml|cl|dl|l)\b""", RegexOption.IGNORE_CASE).containsMatchIn(p.optString("quantity"))
-        return Product(name, brand(p), if (drink) "ml" else "g", per100, p.optDouble("serving_quantity").takeIf { it in 1.0..2_000.0 }, p.optString("code"))
+        return Product(name, brand(p).take(40), if (drink) "ml" else "g", per100, p.optDouble("serving_quantity").takeIf { it in 1.0..2_000.0 }, p.optString("code"))
     }
 
     /** Beim Strichcode steht „Ferrero, Nutella“, in der Suche ["xx:gut-gunstig"]. */

@@ -112,7 +112,7 @@ class NutritionTest {
         val asked = mutableListOf<String>()
         FoodFacts.host = foodServer { asked += it; 200 to PRODUCTS }
         val hits = FoodFacts.search(" Haferflocken, \"zart\" (3,5%) ")
-        assertTrue(asked[0], "q=(\"Haferflocken\" OR brands:\"xx:haferflocken\" OR brands:\"xx:Haferflocken\") (\"zart\" OR brands:\"xx:zart\" OR brands:\"xx:Zart\") (\"3,5%\" OR brands:\"xx:3,5%\")" in java.net.URLDecoder.decode(asked[0].lines()[0], "UTF-8") && asked[0].contains("User-Agent: Tellday/"))
+        assertTrue(asked[0], "q=(\"Haferflocken\" OR brands:\"xx:haferflocken\" OR brands:\"xx:Haferflocken\" OR brands:\"xx:haferflocken-zart\"" in java.net.URLDecoder.decode(asked[0].lines()[0], "UTF-8") && asked[0].contains("User-Agent: Tellday/"))
         assertEquals(listOf("Haferflocken zart (Gute Mühle)", "Haferdrink (HAFERDRINK AG)", "Hafer Riegel mit Milch"), hits.map { it.title })
         assertEquals(mapOf("kcal" to 372.0, "protein" to 13.5, "carbs" to 58.7, "fat" to 7.0), hits[0].per100)
         assertEquals(40.0, hits[0].portion!!, 0.0)
@@ -127,6 +127,10 @@ class NutritionTest {
         assertEquals(mapOf("fat" to 1.0), FoodFacts.search("4000000000003").single().per100)
         assertEquals(emptyList<Product>(), FoodFacts.search("4000000000009"))
         assertEquals(emptyList<Product>(), FoodFacts.search("()"))
+        // Marken aus mehreren Wörtern heißen dort „dr-oetker“
+        FoodFacts.host = foodServer { asked += java.net.URLDecoder.decode(it.lines()[0], "UTF-8"); 200 to PRODUCTS }
+        for ((q, brand) in listOf("Dr. Oetker Pizza" to "dr-oetker", "Gut & Günstig Milch" to "gut-gunstig", "Joghurt Müller" to "muller", "Müller Joghurt" to "Müller")) { FoodFacts.search(q); assertTrue(asked.last(), "brands:\"xx:$brand\"" in asked.last()) }
+        assertEquals(100, FoodFacts.parse(JSONObject().put("product_name", "x".repeat(5000)))!!.name.length)
         val bar = JSONObject("""{"product_name":"Nuss-Nugat","brands":"Ferrero, Nutella","nutriments":{}}""")
         assertEquals("Nuss-Nugat (Ferrero)", FoodFacts.parse(bar)!!.title)
         FoodFacts.host = foodServer { 503 to "<html>zu viel" }
@@ -155,5 +159,72 @@ class NutritionTest {
         run("add_item", """{"kind":"weight","item":{"date":"2026-12-24","weight":80}}""")
         assertEquals(1, JSONArray(run("list_items", """{"kind":"weight","from":"2026-12-01","to":"2026-12-31"}""")).length())
         assertEquals("Ich schaue die Nährwerte nach.", step("search_food", "{}"))
+    }
+
+    @Test
+    fun undoNeverMakesASecondWeightOrSecondGoals() {
+        for ((kind, a, b) in listOf(Triple("weight", """{"date":"2026-12-24","weight":80}""", """{"date":"2026-12-24","weight":79.5}"""), Triple("goals", """{"kcal":2000}""", """{"kcal":1800}"""))) {
+            val old = add(kind, a).getInt("id")
+            val changes = mutableListOf<Change>()
+            Store.record(changes) { Store.remove(kind, old) }
+            val new = add(kind, b).toString()
+            assertFalse(Store.undo(changes))
+            assertEquals(new, Store.list(kind).single().toString())
+        }
+        // Auch ein Backup, das so etwas enthält, liefert nur einen
+        val twice = JSONArray("""[{"id":1,"kind":"weight","data":{"date":"2026-12-24","weight":80}},{"id":2,"kind":"weight","data":{"date":"2026-12-24","weight":81}},{"id":3,"kind":"goals","data":{"kcal":1}},{"id":4,"kind":"goals","data":{"kcal":2}}]""")
+        assertEquals(2, Store.replaceAll(twice))
+        assertEquals(2, Store.export().length())
+    }
+
+    @Test
+    fun yearsOfWeightsAreRestoredQuickly() {
+        val first = LocalDate.parse("2018-01-01")
+        val rows = JSONArray((0 until 3000).map { JSONObject().put("id", it + 1).put("kind", "weight").put("data", JSONObject().put("date", "${first.plusDays(it.toLong())}").put("weight", 80)) })
+        val start = System.nanoTime()
+        assertEquals(0, Store.replaceAll(rows))
+        val seconds = (System.nanoTime() - start) / 1e9
+        assertTrue("$seconds s", seconds < 5) // mit einer Abfrage je Zeile ein Vielfaches
+    }
+
+    @Test
+    fun numbersAreReadTheWayTheAppShowsThem() {
+        for ((text, v) in listOf("2.000" to 2000.0, "1.234,5" to 1234.5, "80,2" to 80.2, "80.2" to 80.2, "0.125" to 0.125, " 12 " to 12.0)) assertEquals(text, v, number(text)!!, 0.0)
+        for (text in listOf("", "1.2.3", "-5", "999999", "abc")) assertNull(text, number(text))
+        Language.choose(app, Language.EN)
+        try {
+            for ((text, v) in listOf("2,000" to 2000.0, "1,234.5" to 1234.5, "80,2" to 80.2, "80.2" to 80.2)) assertEquals(text, v, number(text)!!, 0.0)
+        } finally { Language.choose(app, Language.DE) }
+    }
+
+    @Test
+    fun theDiaryStaysSmallAndHonestForTheAssistant() {
+        val chat = Chat(File.createTempFile("chat", ".json").apply { delete() })
+        fun list(args: String) = Agent.runTool(app, "list_items", """{"kind":"food"$args}""", chat)
+        Store.replaceAll(JSONArray((0 until 450).map { JSONObject().put("id", it + 1).put("kind", "food").put("data", JSONObject().put("name", if (it % 3 == 0) "Apfel" else "Brot").put("date", "${LocalDate.parse("2026-01-01").plusDays(it / 3L)}").put("kcal", 100)) }))
+        val (json, note) = list("").split("\n")
+        assertEquals(200, JSONArray(json).length())
+        assertEquals(450, JSONArray(json).getJSONObject(199).getInt("id")) // die neuesten
+        assertTrue(note, "200 von 450" in note)
+        // Gesucht ist der Apfel, die Summe bleibt die des ganzen Tages
+        val day = JSONObject(list(""","query":"apfel","from":"2026-01-05","to":"2026-01-05""""))
+        assertEquals(1, day.getJSONArray("entries").length())
+        assertEquals(300, day.getJSONObject("totals").getJSONObject("2026-01-05").getInt("kcal"))
+    }
+
+    @Test
+    fun readingTheDiaryLocksTheMemory() {
+        val chat = Chat(File.createTempFile("chat", ".json").apply { delete() })
+        fun after(tool: String, args: String): Boolean {
+            chat.history.clear()
+            chat.history.add(JSONObject().put("role", "user").put("content", "x"))
+            chat.history.add(JSONObject().put("role", "assistant").put("tool_calls", JSONArray().put(JSONObject().put("id", "c").put("function", JSONObject().put("name", tool).put("arguments", args)))))
+            chat.history.add(JSONObject().put("role", "tool").put("tool_call_id", "c").put("content", "[]"))
+            return failed(Agent.runTool(app, "add_item", """{"kind":"memory","item":{"text":"x"}}""", chat))
+        }
+        assertTrue(after("list_items", """{"kind":"food"}"""))
+        assertTrue(after("search_food", """{"query":"x"}"""))
+        assertFalse(after("list_items", """{"kind":"weight"}"""))
+        assertFalse(after("add_item", """{"kind":"food","item":{}}"""))
     }
 }

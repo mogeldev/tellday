@@ -120,8 +120,7 @@ object Store {
         checkKind(kind)
         item.keys().asSequence().filter { item.isNull(it) || it == "id" }.toList().forEach { item.remove(it) }
         // Davon gibt es nur eines (am Tag): Ein zweites ersetzt das erste
-        val same = when (kind) { "weight" -> list(kind).find { it.getString("date") == item.optString("date") }; "goals" -> list(kind).firstOrNull(); else -> null }
-        if (same != null) return update(kind, same.getInt("id"), item)!!
+        twin(kind, item, 0)?.let { return update(kind, it.getInt("id"), item)!! }
         if (kind == "recipes") normalizeRecipe(item)
         validate(kind, item)
         complete(kind, item)
@@ -139,6 +138,7 @@ object Store {
         if (kind == "tasks" && !fields.has("snoozed") && merged.opt("remind_at") != remind) merged.remove("snoozed")
         if (kind == "recipes") normalizeRecipe(merged)
         validate(kind, merged, fields)
+        require(!fields.has("date") || twin(kind, merged, id) == null) { tr("Für diesen Tag gibt es schon ein Gewicht", "There is already a weight for this day") }
         complete(kind, merged)
         write(kind, id, merged)
         changed(kind)
@@ -181,6 +181,7 @@ object Store {
             for (c in changes.asReversed()) {
                 val group = GROUPS[c.kind]
                 val possible = raw(c.id) == c.after && when {
+                    c.before != null && twin(c.kind, JSONObject(c.before), c.id) != null -> false // der Nutzer hat inzwischen selbst etwas für den Tag eingetragen
                     c.before == null -> children(c.kind, c.id).isEmpty() // der Nutzer hat inzwischen etwas in die neue Liste getan
                     group != null -> raw(JSONObject(c.before).optInt(group.key)) != null // die Liste dazu ist inzwischen gelöscht
                     else -> true
@@ -207,6 +208,7 @@ object Store {
     @Synchronized
     fun replaceAll(items: JSONArray): Int {
         val rows = (0 until items.length()).map(items::getJSONObject)
+        val single = HashSet<String>() // Tage mit Gewicht, dazu die Ziele: Eine Abfrage je Zeile dauerte bei Jahren voller Einträge zu lange
         var kept = 0
         transaction {
             // Artikel vor ihrer Liste löschen und nach ihr anlegen: [undo] läuft rückwärts
@@ -217,6 +219,7 @@ object Store {
                     require(row.getInt("id") > 0)
                     GROUPS[kind]?.let { require(item.has(it.key)) }
                     validate(kind, item, JSONObject()) // nichts Neues: Was ältere Versionen erlaubten, bleibt erlaubt
+                    if (kind == "weight" || kind == "goals") require(single.add(kind + item.optString("date")))
                 } catch (_: Exception) { continue }
                 insert(kind, item, row.getInt("id"))
                 kept++
@@ -240,6 +243,13 @@ object Store {
     /** (Liste, id) aller Einträge, die zu einer Einkaufsliste oder einem Trainingsplan gehören. */
     private fun children(kind: String, id: Int) =
         GROUPS.filterValues { it.kind == kind }.flatMap { (child, g) -> list(child).filter { it.optInt(g.key) == id }.map { child to it.getInt("id") } }
+
+    /** Was es nur einmal gibt: das Gewicht eines Tages und die Ziele. Der andere Eintrag als [id], der denselben Platz belegt. */
+    private fun twin(kind: String, item: JSONObject, id: Int): JSONObject? = when (kind) {
+        "weight" -> list(kind).find { it.getInt("id") != id && it.getString("date") == item.optString("date") }
+        "goals" -> list(kind).find { it.getInt("id") != id }
+        else -> null
+    }
 
     private fun raw(id: Int): String? =
         db().rawQuery("SELECT data FROM items WHERE id = ?", arrayOf("$id")).use { if (it.moveToFirst()) it.getString(0) else null }
@@ -336,7 +346,6 @@ object Store {
         }
         if ((kind == "food" || kind == "weight") && (sent.has("date") || sent.length() == 0 || sent === item)) {
             require(isDate(item.get("date"))) { tr("date muss das Format yyyy-MM-dd haben", "date must have the format yyyy-MM-dd") }
-            if (kind == "weight") require(list(kind).none { it.getString("date") == item.getString("date") && it.opt("id") != item.opt("id") }) { tr("Für diesen Tag gibt es schon ein Gewicht", "There is already a weight for this day") }
         }
         if (kind == "food") {
             if (item.has("meal")) requireNotNull(Meal.of(item)) { tr("meal muss einer von ${Meal.entries.map { it.key }} sein", "meal must be one of ${Meal.entries.map { it.key }}") }

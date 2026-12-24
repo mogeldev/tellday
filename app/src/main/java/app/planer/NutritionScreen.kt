@@ -50,6 +50,7 @@ import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.text.NumberFormat
@@ -65,8 +66,12 @@ import kotlin.math.pow
 /** Zahl in der Sprache der App, mit Tausenderpunkt und höchstens [digits] Nachkommastellen. */
 internal fun num(v: Double, digits: Int = 0): String = NumberFormat.getInstance(Language.current.locale).apply { maximumFractionDigits = digits }.format(v)
 
-/** Eingetippte Zahl, mit Komma oder Punkt; null: keine oder keine mögliche. */
-private fun number(text: String, max: Double = 100_000.0) = text.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it in 0.0..max }
+/** Eingetippte Zahl, mit Komma oder Punkt; null: keine oder keine mögliche. „2.000“ sind auf Deutsch zweitausend, so zeigt die App es selbst an. */
+internal fun number(text: String, max: Double = 100_000.0): Double? {
+    val group = tr(".", ",")
+    val t = text.trim().let { if (Regex("""[1-9]\d{0,2}(\$group\d{3})+([.,]\d+)?""").matches(it)) it.replace(Regex("""\$group(?=\d{3}(\D|$))"""), "") else it }
+    return t.replace(',', '.').toDoubleOrNull()?.takeIf { it in 0.0..max }
+}
 
 /** Zahl fürs Eingabefeld: ohne Tausenderpunkt, den [number] nicht lesen könnte. */
 private fun input(v: Double?, digits: Int = 1): String = v?.let { NumberFormat.getInstance(Language.current.locale).apply { isGroupingUsed = false; maximumFractionDigits = digits }.format(it) }.orEmpty()
@@ -87,6 +92,13 @@ internal fun NutritionPage() {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { // am nächsten Tag wieder mit heute anfangen, sonst landet das Frühstück auf gestern
         val now = LocalDate.now()
         if (now != seen) { seen = now; day = now }
+    }
+    LaunchedEffect(Unit) { // offen über Mitternacht: Wer heute ansah, sieht wieder heute
+        while (true) {
+            delay(60_000 - System.currentTimeMillis() % 60_000)
+            val now = LocalDate.now()
+            if (now != seen) { if (day == seen) day = now; seen = now }
+        }
     }
     var adding by rememberSaveable { mutableStateOf<Meal?>(null) }
     var editing by rememberSaveable(stateSaver = ITEM) { mutableStateOf<JSONObject?>(null) }
@@ -130,7 +142,7 @@ internal fun NutritionPage() {
             }
         }
     }
-    editing?.let { FoodDialog(it, portion, { editing = null }) { adding = null } }
+    editing?.let { key(it.toString()) { FoodDialog(it, portion, { editing = null }) { adding = null } } }
     if (goals) GoalsDialog(goal) { goals = false }
 }
 
@@ -180,14 +192,18 @@ private fun Bar(part: Double) = LinearProgressIndicator({ part.toFloat().coerceI
 private fun FoodPicker(meal: Meal, eaten: List<JSONObject>, onClose: () -> Unit, onPick: (JSONObject, Double?) -> Unit) {
     val ctx = LocalContext.current
     var query by rememberSaveable { mutableStateOf("") }
+    var count by remember { mutableIntStateOf(0) }
     var asked by remember { mutableStateOf<Pair<String, Int>?>(null) } // Suchtext und laufende Nummer: Dieselbe Suche noch einmal soll wieder fragen
     var hits by remember { mutableStateOf<List<Product>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var searching by remember { mutableStateOf(false) }
-    fun pick(p: Product) = onPick(p.entry(p.portion ?: 100.0).apply { if (p.code.isNotEmpty()) put("code", p.code) }, p.portion)
-    fun search(text: String) { if (text.isNotBlank()) asked = text.trim() to (asked?.second ?: 0) + 1 }
+    /** Auch eine noch laufende Suche ist damit erledigt: Ihr Produkt darf den offenen Dialog nicht austauschen. */
+    fun choose(item: JSONObject, portion: Double?) { asked = null; searching = false; onPick(item, portion) }
+    fun pick(p: Product) = choose(p.entry(p.portion ?: 100.0).apply { if (p.code.isNotEmpty()) put("code", p.code) }, p.portion)
+    fun search(text: String) { if (text.isNotBlank()) asked = text.trim() to ++count }
     LaunchedEffect(asked) {
-        val text = asked?.first ?: return@LaunchedEffect
+        val mine = asked ?: return@LaunchedEffect
+        val text = mine.first
         searching = true; hits = null; error = null
         try {
             val found = withContext(Dispatchers.IO) { FoodFacts.search(text) }
@@ -197,7 +213,7 @@ private fun FoodPicker(meal: Meal, eaten: List<JSONObject>, onClose: () -> Unit,
             throw e
         } catch (e: Exception) {
             error = tr("Suche fehlgeschlagen: ${e.message ?: "keine Verbindung"}", "Search failed: ${e.message ?: "no connection"}")
-        } finally { searching = false }
+        } finally { if (asked == mine) searching = false } // Abgebrochen kommt es erst hier an, wenn schon die nächste läuft
     }
     val scan = rememberLauncherForActivityResult(ScanContract()) { r ->
         if (r.contents != null) { query = r.contents; search(r.contents) }
@@ -211,7 +227,7 @@ private fun FoodPicker(meal: Meal, eaten: List<JSONObject>, onClose: () -> Unit,
         }
         Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
-                query, { query = it; hits = null; error = null; if (searching) asked = null; searching = false }, Modifier.weight(1f), placeholder = { Text(tr("Lebensmittel oder Marke", "Food or brand"), maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true,
+                query, { query = it; hits = null; error = null; asked = null; searching = false }, Modifier.weight(1f), placeholder = { Text(tr("Lebensmittel oder Marke", "Food or brand"), maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions { search(query) },
                 trailingIcon = { IconButton({ search(query) }, enabled = query.isNotBlank()) { Icon(Icons.Default.Search, tr("Suchen", "Search")) } },
             )
@@ -226,7 +242,7 @@ private fun FoodPicker(meal: Meal, eaten: List<JSONObject>, onClose: () -> Unit,
                 ListItem(
                     headlineContent = { Text(if (query.isBlank() || FoodFacts.BARCODE.matches(query.trim())) tr("Von Hand eintragen", "Enter by hand") else tr("„${query.trim()}“ von Hand eintragen", "Enter “${query.trim()}” by hand")) },
                     leadingContent = { Icon(Icons.Default.Edit, null) },
-                    modifier = Modifier.clickable { onPick(JSONObject().put("name", query.trim().takeUnless(FoodFacts.BARCODE::matches).orEmpty()), null) },
+                    modifier = Modifier.clickable { choose(JSONObject().put("name", query.trim().takeUnless(FoodFacts.BARCODE::matches).orEmpty()), null) },
                 )
             }
             val found = hits
@@ -237,7 +253,7 @@ private fun FoodPicker(meal: Meal, eaten: List<JSONObject>, onClose: () -> Unit,
             val recent = if (found == null) recentFood(eaten, query).take(30) else emptyList()
             if (recent.isNotEmpty()) {
                 item { Section(tr("Zuletzt gegessen", "Eaten recently")) }
-                items(recent) { e -> FoodRow(e.getString("name"), NUTRIENTS.mapNotNull { k -> e.double(k)?.let { k to it } }.toMap(), amountText(e)) { onPick(JSONObject(e.toString()).apply { remove("id") }, null) } }
+                items(recent) { e -> FoodRow(e.getString("name"), NUTRIENTS.mapNotNull { k -> e.double(k)?.let { k to it } }.toMap(), amountText(e)) { choose(JSONObject(e.toString()).apply { remove("id") }, null) } }
             }
             item { Text(tr("Produktdaten: Open Food Facts (ODbL), von Freiwilligen eingetragen. Vergleiche sie im Zweifel mit der Packung.", "Product data: Open Food Facts (ODbL), entered by volunteers. If in doubt, compare it with the packaging."), Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }

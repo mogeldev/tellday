@@ -213,7 +213,7 @@ Die App stellt dem Modell zehn Tools bereit. Jedes liefert einen Text zurück. B
 | `from`, `to` | string | nein | nur bei `calendar`, `food` und `weight`: Zeitraum `yyyy-MM-dd`, höchstens 366 Tage. Ohne `to` nur dieser Tag |
 | `query` | string | nein | nur Einträge, die diesen Text enthalten (Groß/klein egal) |
 
-Rückgabe: JSON-Array aller Einträge mit ihrer `id`, z. B. `[{"name":"Milch","list":1,"done":false,"id":7}]`. Mit `from` kommen die einzelnen Termine im Zeitraum, nach Uhrzeit sortiert. Serien sind aufgelöst: `start` ist dann der einzelne Termin, `series_start` der gespeicherte erste. Bei `food` kommt dann `{"entries":[…],"totals":{"2026-12-24":{"kcal":1840,…}}}`: Die Summen je Tag rechnet die App, Sprachmodelle verrechnen sich dabei leicht.
+Rückgabe: JSON-Array aller Einträge mit ihrer `id`, z. B. `[{"name":"Milch","list":1,"done":false,"id":7}]`. Mit `from` kommen die einzelnen Termine im Zeitraum, nach Uhrzeit sortiert. Serien sind aufgelöst: `start` ist dann der einzelne Termin, `series_start` der gespeicherte erste. Bei `food` kommt dann `{"entries":[…],"totals":{"2026-12-24":{"kcal":1840,…}}}`: Die Summen rechnet die App immer über den ganzen Tag, auch mit `query`; Sprachmodelle verrechnen sich dabei leicht. `food` und `weight` liefern höchstens die neuesten 200 Einträge und sagen dazu, wenn etwas fehlt.
 
 ### add_item
 
@@ -348,7 +348,7 @@ Zwei Felder setzt die App selbst: `series_start` (erster Tag einer wiederkehrend
 
 `weight` gibt es einmal je Tag und `goals` nur einmal: `add_item` ändert dann den vorhandenen Eintrag.
 
-Hat der Agent seit der letzten Nutzer-Nachricht `web_search`, `fetch_url` oder `search_food` benutzt, lehnt die App `add_item` und `update_item` für `memory` ab, damit eine präparierte Webseite dort nichts hinterlegt.
+Hat der Agent seit der letzten Nutzer-Nachricht `web_search`, `fetch_url` oder `search_food` benutzt oder `food` gelesen, lehnt die App `add_item` und `update_item` für `memory` ab, damit eine präparierte Webseite dort nichts hinterlegt.
 
 Ebenso lehnt sie Felder ab, die nichts bewirken würden: `remind_at` bei `calendar`, `remind_min`, `until` und `skip` bei `tasks`.
 

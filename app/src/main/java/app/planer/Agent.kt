@@ -65,6 +65,7 @@ val PRESETS = listOf(
 private const val MAX_STEPS = 50 // manche Modelle legen je Schritt nur einen Eintrag an
 /** Größtes einstellbares Kontextfenster in Tokens, zugleich die Vorgabe für jeden Chat. */
 const val MAX_CONTEXT = 1_000_000
+private const val MAX_DIARY = 200 // Einträge aus Ernährung oder Gewicht je Tool-Aufruf
 private const val MAX_PAGE_CHARS = 2_000_000
 private val KIND = """{"type":"string","enum":${JSONArray(Store.KINDS)}}"""
 
@@ -85,7 +86,7 @@ private val FIELDS = """{"type":"object","properties":{"name":{"type":"string"},
 val TOOLS: JSONArray get() = JSONArray(
     """
 [
- {"type":"function","function":{"name":"list_items","description":"${tr("Alle Einträge einer Liste lesen. Bei calendar mit from und to (yyyy-MM-dd): nur die Termine in diesem Zeitraum, Serien in einzelne Termine aufgelöst. Bei food und weight ebenso, bei food dazu die Summen je Tag. Mit query: nur Einträge, die diesen Text enthalten (bei vielen Notizen).", "Read all entries of a list. For calendar with from and to (yyyy-MM-dd): only the events in this period, series resolved into single events. Same for food and weight, for food with the totals per day. With query: only entries containing this text (useful with many notes).")}",
+ {"type":"function","function":{"name":"list_items","description":"${tr("Alle Einträge einer Liste lesen. Bei calendar mit from und to (yyyy-MM-dd): nur die Termine in diesem Zeitraum, Serien in einzelne Termine aufgelöst. Bei food und weight ebenso, bei food dazu die Summen je Tag. Ohne Zeitraum kommen bei food und weight nur die neuesten. Mit query: nur Einträge, die diesen Text enthalten (bei vielen Notizen).", "Read all entries of a list. For calendar with from and to (yyyy-MM-dd): only the events in this period, series resolved into single events. Same for food and weight, for food with the totals per day. Without a period, food and weight return only the newest. With query: only entries containing this text (useful with many notes).")}",
   "parameters":{"type":"object","properties":{"kind":$KIND,"query":{"type":"string"},"from":{"type":"string"},"to":{"type":"string"}},"required":["kind"]}}},
  {"type":"function","function":{"name":"add_item","description":"${tr("Einen Eintrag (item) oder mehrere derselben Liste auf einmal (items) anlegen, z. B. alle Zutaten eines Rezepts. Felder je Liste: lists {name} (Einkaufslisten), shopping {list (id aus lists), name, qty, done} (Artikel einer Liste), plans {name} (Trainingspläne), fitness {plan (id aus plans), exercise, day (Mo..So), sets, reps, weight} (Übungen eines Plans), calendar {title, start 'yyyy-MM-ddTHH:mm', remind_min (optional, Minuten vorher -> Push-Erinnerung), note, repeat (optional: daily, weekly, biweekly, monthly, quarterly, yearly), until (optional, letzter Tag der Serie 'yyyy-MM-dd'), skip (optional, Liste ausfallender Tage ['yyyy-MM-dd'])}, tasks {title, due (optional, fällig am 'yyyy-MM-dd'), remind_at (optional, 'yyyy-MM-ddTHH:mm' -> Push-Erinnerung), repeat (optional, wie bei calendar, braucht due: Mit done true rückt die Aufgabe auf ihren nächsten Termin und ist wieder offen), note, done} (Aufgaben), notes {title, text} (mindestens eins davon), recipes {title, servings (Portionen, Zahl), minutes (Dauer, Zahl), ingredients (Liste aus {name, qty}, z. B. {name: 'Mehl', qty: '200 g'}), steps (Zubereitung, je Schritt eine Zeile), source (Adresse der Webseite)} (Rezepte), food {name, date ('yyyy-MM-dd'), meal (breakfast, lunch, dinner, snack), amount (gegessene Menge, Zahl), unit (g oder ml), kcal, protein, carbs, fat (Gramm)} (Ernährungstagebuch; Nährwerte für die gegessene Menge, nicht je 100 g), weight {date, weight (kg)} (Körpergewicht, eines je Tag), goals {kcal, protein, carbs, fat (Gramm je Tag), weight (Zielgewicht in kg)} (Ziele, nur ein Eintrag: add_item ändert ihn), memory {text} (dein Gedächtnis: Dauerhaftes über den Nutzer, gilt in allen Chats).", "Create one entry (item) or several of the same list at once (items), e.g. all ingredients of a recipe. Fields per list: lists {name} (shopping lists), shopping {list (id from lists), name, qty, done} (items of a list), plans {name} (workout plans), fitness {plan (id from plans), exercise, day (German abbreviations: Mo=Monday, Di=Tuesday, Mi=Wednesday, Do=Thursday, Fr=Friday, Sa=Saturday, So=Sunday), sets, reps, weight} (exercises of a plan), calendar {title, start 'yyyy-MM-ddTHH:mm', remind_min (optional, minutes before -> push reminder), note, repeat (optional: daily, weekly, biweekly, monthly, quarterly, yearly), until (optional, last day of the series 'yyyy-MM-dd'), skip (optional, list of cancelled days ['yyyy-MM-dd'])}, tasks {title, due (optional, due on 'yyyy-MM-dd'), remind_at (optional, 'yyyy-MM-ddTHH:mm' -> push reminder), repeat (optional, as for calendar, needs due: with done true the task moves to its next date and is open again), note, done} (tasks), notes {title, text} (at least one of them), recipes {title, servings (number), minutes (duration, number), ingredients (list of {name, qty}, e.g. {name: 'flour', qty: '200 g'}), steps (method, one line per step), source (address of the web page)} (recipes), food {name, date ('yyyy-MM-dd'), meal (breakfast, lunch, dinner, snack), amount (amount eaten, number), unit (g or ml), kcal, protein, carbs, fat (grams)} (food diary; nutrition for the amount eaten, not per 100 g), weight {date, weight (kg)} (body weight, one per day), goals {kcal, protein, carbs, fat (grams per day), weight (target weight in kg)} (goals, only one entry: add_item changes it), memory {text} (your memory: lasting facts about the user, applies to all chats).")}",
   "parameters":{"type":"object","properties":{"kind":$KIND,"item":$FIELDS,"items":{"type":"array","items":$FIELDS}},"required":["kind"]}}},
@@ -411,7 +412,7 @@ class Chat(path: File) {
      */
     fun mayFetch(url: String): Boolean {
         // Aus dem gespeicherten Verlauf, damit Treffer auch nach einem App-Neustart gelten
-        if (results(history, "web_search").any { r -> webLinks(r).any { it.url.trimEnd('/') == url.trimEnd('/') } }) return true
+        if (results(history) { name, _ -> name == "web_search" }.any { r -> webLinks(r).any { it.url.trimEnd('/') == url.trimEnd('/') } }) return true
         // Nur die ganze Adresse, kein Teilstück: Sonst verriete …/a, …/ab, …/abc einem Angreifer Zeichen für Zeichen eine Notiz
         val wanted = bare(url)
         return history.any { m -> m.getString("role") == "user" && withoutImage(m).getString("content").split(Regex("""[\s<>"„“]+""")).any { bare(it) == wanted || bare(it.trim { c -> c in "()[].,;:!?*'`" }) == wanted } }
@@ -424,16 +425,20 @@ class Chat(path: File) {
         return host.lowercase().removePrefix("www.") + rest.removePrefix(host)
     }
 
-    /** Die KI hat seit der letzten Nutzer-Nachricht Inhalte aus dem Web gelesen. */
-    fun readWeb(): Boolean = results(history.takeLastWhile { it.getString("role") != "user" }, "web_search", "fetch_url", "search_food").isNotEmpty()
+    /** Die KI hat seit der letzten Nutzer-Nachricht Inhalte aus dem Web gelesen, auch solche, die inzwischen im Ernährungstagebuch stehen. */
+    fun readWeb(): Boolean = results(history.takeLastWhile { it.getString("role") != "user" }) { name, args ->
+        name in listOf("web_search", "fetch_url", "search_food") ||
+            // Im Tagebuch stehen Produktnamen, die bei Open Food Facts jeder ändern kann
+            name in listOf("list_items", "update_item") && runCatching { JSONObject(args).optString("kind") }.getOrNull() == "food"
+    }.isNotEmpty()
 
-    /** Ergebnisse der Tools [names] in [messages]. */
-    private fun results(messages: List<JSONObject>, vararg names: String): List<String> {
+    /** Ergebnisse der Tool-Aufrufe in [messages], deren Name und Argumente [wanted] erfüllen. */
+    private fun results(messages: List<JSONObject>, wanted: (String, String) -> Boolean): List<String> {
         var ids = emptySet<String>()
         return messages.mapNotNull { m ->
             m.optJSONArray("tool_calls")?.let { calls ->
                 ids = (0 until calls.length()).map { calls.getJSONObject(it) }
-                    .filter { it.optJSONObject("function")?.optString("name") in names }.map { it.optString("id") }.toSet()
+                    .filter { c -> c.optJSONObject("function")?.let { wanted(it.optString("name"), it.optString("arguments")) } == true }.map { it.optString("id") }.toSet()
             }
             if (m.optString("role") == "tool" && m.optString("tool_call_id") in ids) m.optString("content") else null
         }
@@ -803,14 +808,20 @@ object Agent {
         return from..to
     }
 
-    /** Ernährung oder Gewicht eines Zeitraums. Die Summen je Tag rechnet die App: Sprachmodelle verrechnen sich dabei leicht. */
+    /**
+     * Ernährung oder Gewicht, mit from und to nur dieser Zeitraum. Höchstens die neuesten [MAX_DIARY]: Ein ganzes Jahr sprengte jedes Kontextfenster.
+     * Die Summen je Tag rechnet die App über den ganzen Tag, auch mit query: Sprachmodelle verrechnen sich leicht.
+     */
     private fun diary(kind: String, a: JSONObject): String {
-        val days = range(a)
-        val found = matching(Store.list(kind), a).filter { LocalDate.parse(it.getString("date")) in days }.sortedBy { it.getString("date") }
-        if (kind != "food") return JSONArray(found).toString()
+        val days = if (a.isNull("from")) null else range(a)
+        val all = Store.list(kind).filter { days == null || LocalDate.parse(it.getString("date")) in days }.sortedBy { it.getString("date") }
+        val found = matching(all, a)
+        val shown = found.takeLast(MAX_DIARY)
+        val note = if (shown.size == found.size) "" else tr("\nGekürzt: nur die neuesten $MAX_DIARY von ${found.size} Einträgen. Für ältere nenne from und to.", "\nShortened: only the newest $MAX_DIARY of ${found.size} entries. For older ones give from and to.")
+        if (kind != "food" || days == null) return JSONArray(shown).toString() + note
         val sums = JSONObject()
-        found.groupBy { it.getString("date") }.forEach { (day, food) -> sums.put(day, JSONObject(totals(food).mapValues { round(it.value) })) }
-        return JSONObject().put("entries", JSONArray(found)).put("totals", sums).toString()
+        all.groupBy { it.getString("date") }.forEach { (day, food) -> sums.put(day, JSONObject(totals(food).mapValues { round(it.value) })) }
+        return JSONObject().put("entries", JSONArray(shown)).put("totals", sums).toString() + note
     }
 
     /** Termine eines Zeitraums. "start" ist der einzelne Termin, "series_start" bei Serien der gespeicherte erste. */
@@ -849,7 +860,7 @@ object Agent {
         val a = JSONObject(args.ifBlank { "{}" })
         // Das Gedächtnis gilt in allen Chats: Eine präparierte Webseite soll dort nichts hinterlegen
         if ((name == "add_item" || name == "update_item") && a.optString("kind") == "memory")
-            require(!chat.readWeb()) { tr("Nach web_search/fetch_url/search_food ist das Gedächtnis gesperrt, bis der Nutzer wieder schreibt", "After web_search/fetch_url/search_food the memory is locked until the user writes again") }
+            require(!chat.readWeb()) { tr("Nach web_search/fetch_url/search_food und dem Lesen von food ist das Gedächtnis gesperrt, bis der Nutzer wieder schreibt", "After web_search/fetch_url/search_food and reading food the memory is locked until the user writes again") }
         // Nur hier und nicht in Store.validate: Ältere Einträge mit so einem Feld müssen sich weiter abhaken lassen
         val useless = when (a.optString("kind")) { "calendar" -> listOf("remind_at"); "tasks" -> listOf("remind_min", "until", "skip"); else -> emptyList() }
         fun checked(entry: JSONObject) = entry.also { e ->
@@ -858,7 +869,7 @@ object Agent {
         fun add(entry: JSONObject) = saved(Store.record(chat.changes) { Store.add(a.getString("kind"), checked(entry)) })
         when (name) {
             "list_items" -> a.getString("kind").let { kind ->
-                if (kind == "calendar" && !a.isNull("from")) events(a) else if ((kind == "food" || kind == "weight") && !a.isNull("from")) diary(kind, a) else JSONArray(matching(Store.list(kind), a)).toString()
+                if (kind == "calendar" && !a.isNull("from")) events(a) else if (kind == "food" || kind == "weight") diary(kind, a) else JSONArray(matching(Store.list(kind), a)).toString()
             }
             "add_item" -> a.optJSONArray("items")?.takeIf { it.length() > 0 }?.let { items ->
                 // Ein ungültiger Eintrag hält die anderen nicht auf. Fehler zuerst, damit sie im Chat auffallen

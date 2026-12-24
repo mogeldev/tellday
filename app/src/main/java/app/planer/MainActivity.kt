@@ -1267,11 +1267,14 @@ private fun intText(e: JSONObject, key: String) = (e.opt(key) as? Number)?.toInt
 /** Gewicht: 60, 62,5, auf Englisch 62.5. Ohne Tausenderpunkt, den das Eingabefeld nicht lesen könnte. */
 private fun kgText(kg: Double): String = NumberFormat.getInstance(Language.current.locale).apply { isGroupingUsed = false }.format(kg)
 
+/** 100.0 aus dem Dialog ist dasselbe wie 100 aus der Datenbank. */
+private fun same(a: Any, b: Any) = if (a is Number && b is Number) a.toDouble() == b.toDouble() else a.toString() == b.toString()
+
 /** Neues Element anlegen oder bestehendes (hat id) ändern; JSONObject.NULL entfernt ein Feld. */
 internal fun upsert(kind: String, item: JSONObject, fields: JSONObject): JSONObject {
     val id = item.optInt("id")
     // Nur schreiben, was der Nutzer geändert hat: Der Agent kann den Eintrag bearbeitet haben, während der Dialog offen war
-    val changed = JSONObject(fields.toString()).apply { fields.keys().forEach { if (fields.get(it).toString() == (item.opt(it) ?: JSONObject.NULL).toString()) remove(it) } }
+    val changed = JSONObject(fields.toString()).apply { fields.keys().forEach { if (same(fields.get(it), item.opt(it) ?: JSONObject.NULL)) remove(it) } }
     val updated = if (id == 0) null else try { Store.update(kind, id, changed) } catch (_: IllegalArgumentException) {
         Store.update(kind, id, fields) // passt nicht zu dem, was der Agent geändert hat (z. B. Serie endet vor dem Start): dann gilt der Dialog ganz
     }

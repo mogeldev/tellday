@@ -175,7 +175,7 @@ Jeder Chat ist ein `Chat`-Objekt mit eigenem Verlauf, `busy` und `error`; mehrer
 
 **Rückgängig:** `runTool` zeichnet Änderungen mit `Store.record` in `Chat.changes` auf (bis zur nächsten getippten Nachricht oder zum nächsten Telefonat, nur im Arbeitsspeicher). `undoChanges` nimmt sie zurück und vermerkt das im Verlauf, damit das Modell es weiß.
 
-**Gedächtnis:** `Agent.system()` hängt alle Einträge aus `memory` an den System-Prompt. Nach `web_search`/`fetch_url` sperrt `runTool` das Schreiben dorthin bis zur nächsten Nutzer-Nachricht (`Chat.readWeb`).
+**Gedächtnis:** `Agent.system()` hängt alle Einträge aus `memory` an den System-Prompt. Nach `web_search`, `fetch_url`, `search_food` und dem Lesen von `food` (Produktnamen kann bei Open Food Facts jeder ändern) sperrt `runTool` das Schreiben dorthin bis zur nächsten Nutzer-Nachricht (`Chat.readWeb`).
 
 `runTool()` fängt **jede** Exception und gibt sie als `"Fehler: …"` an das Modell zurück. Das Modell kann sich so selbst korrigieren, und die App stürzt nicht ab.
 
@@ -195,7 +195,7 @@ Mit `publicOnly` (Seitenabruf) prüft `requirePublic()` jede Adresse **vor** der
 
 `FoodFacts` nutzt zwei Adressen, beide ohne Konto: die Suche `search.openfoodfacts.org/search` und für Strichcodes `de.openfoodfacts.org/api/v2/product/<code>.json` (auf Englisch `world.`). Die ältere Suche unter `/cgi/search.pl` und `/api/v2/search` antwortet ohne Konto mit HTTP 503 (Stand Dezember 2026).
 
-- Die Suche durchsucht Marken nicht mit. Jedes Wort geht deshalb als `("skyr" OR brands:"xx:skyr" OR brands:"xx:Skyr")` hinaus.
+- Die Suche durchsucht Marken nicht mit. Jedes Wort darf deshalb auch zu einer Marke gehören, die bis zu drei Wörter der Suche umfasst: `("gut" OR brands:"xx:gut-gunstig" OR …)`. Bekannte Marken stehen dort klein, mit `-` und ohne Umlaute, andere wie eingetragen (`brandNames`).
 - Sie sortiert nach Beliebtheit (`unique_scans_n`). Die App stellt Produkte nach vorn, deren Name kaum mehr als die Suchwörter enthält.
 - Produkte ohne Energie fallen weg, außer beim Strichcode. Fehlen kcal, rechnet `parse` sie aus Kilojoule.
 - Gesucht wird erst auf Knopfdruck, nicht bei jedem Buchstaben: So verlangt es der Dienst. Er bekommt auch eine Kennung der App.
