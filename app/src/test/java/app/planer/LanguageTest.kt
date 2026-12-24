@@ -73,7 +73,7 @@ class LanguageTest {
             "May 2027, in 1984, since 2003" to "May twenty twenty-seven, in nineteen eighty-four, since two thousand and three",
             "You may 5 times" to "You may five times",
             "€39.90 or $5, £1.00, 2,50 €" to "thirty-nine euros and ninety cents or five dollars, one pound, two euros and fifty cents",
-            "2.5 kg, 1 kg and 1,500 g" to "two point five kilos, one kilo and one thousand five hundred grams",
+            "2.5 kg, 1 kg and 1,500 g" to "two point five kilograms, one kilogram and one thousand five hundred grams",
             "3x10 at 80%" to "three times ten at eighty percent",
             "10-12 pieces, -5 °C" to "ten to twelve pieces, minus five degrees",
             "the 2nd set, 21st, 30th" to "the second set, twenty-first, thirtieth",

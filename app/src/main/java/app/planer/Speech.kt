@@ -126,7 +126,7 @@ private val WORDS_EN = listOf(
 ).map { (from, to) -> Regex(from) to to }
 /** Einheiten hinter einer Zahl: Schreibweise, Einzahl, Mehrzahl. */
 private val UNITS_EN = listOf(
-    Triple("km/h", "kilometre per hour", "kilometres per hour"), Triple("mph", "mile per hour", "miles per hour"), Triple("kg", "kilo", "kilos"), Triple("km", "kilometre", "kilometres"),
+    Triple("km/h", "kilometre per hour", "kilometres per hour"), Triple("mph", "mile per hour", "miles per hour"), Triple("kg", "kilogram", "kilograms"), Triple("km", "kilometre", "kilometres"),
     Triple("cm", "centimetre", "centimetres"), Triple("mm", "millimetre", "millimetres"), Triple("ml", "millilitre", "millilitres"), Triple("g", "gram", "grams"), Triple("m", "metre", "metres"),
     Triple("[lL]", "litre", "litres"), Triple("lbs?", "pound", "pounds"), Triple("oz", "ounce", "ounces"), Triple("(?:h|hrs?)", "hour", "hours"), Triple("mins?", "minute", "minutes"),
     Triple("°C", "degree", "degrees"), Triple("°F", "degree Fahrenheit", "degrees Fahrenheit"), Triple("°", "degree", "degrees"), Triple("%", "percent", "percent"),
