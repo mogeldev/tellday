@@ -7,12 +7,15 @@
 **Sag deinem Tag, was ansteht.**
 
 Planer für Android mit eingebautem KI-Assistenten.<br>
-Du tippst oder sprichst, Tellday kümmert sich um Termine, Aufgaben, Einkauf, Training und Notizen.
+Du tippst, diktierst oder rufst einfach an, Tellday kümmert sich um Termine, Aufgaben, Einkauf, Training und Notizen.
 
-<img src="docs/bilder/heute.png" width="24%" alt="Heute: Termine, Aufgaben und Training">
-<img src="docs/bilder/chat.png" width="24%" alt="Chat mit dem KI-Assistenten">
-<img src="docs/bilder/kalender.png" width="24%" alt="Kalender mit wiederkehrenden Terminen">
-<img src="docs/bilder/einkauf.png" width="24%" alt="Einkaufslisten mit Mengen">
+**[⬇️ Neueste Version herunterladen](https://github.com/mogeldev/tellday/releases/latest)** · Android 10 oder neuer
+
+<img src="docs/bilder/heute.png" width="19%" alt="Heute: Termine, Aufgaben und Training">
+<img src="docs/bilder/chat.png" width="19%" alt="Chat mit dem KI-Assistenten">
+<img src="docs/bilder/telefon.png" width="19%" alt="Telefonat mit dem KI-Assistenten">
+<img src="docs/bilder/kalender.png" width="19%" alt="Kalender mit wiederkehrenden Terminen">
+<img src="docs/bilder/einkauf.png" width="19%" alt="Einkaufslisten mit Mengen">
 
 <sub>Bilder mit Beispieldaten</sub>
 
@@ -22,8 +25,9 @@ Du tippst oder sprichst, Tellday kümmert sich um Termine, Aufgaben, Einkauf, Tr
 
 - 🌅 **Heute:** Termine, Aufgaben, Training und Einkauf auf einen Blick, auch als Widget
 - 💬 **KI-Chat:** bedient die ganze App, sucht im Web und nennt die Quellen, liest Fotos, erstellt PDFs
+- 📞 **Telefonieren:** freihändig mit der KI sprechen. Sie antwortet mit einer von zwei Stimmen, sagt bei längeren Aufgaben, was sie gerade tut, und fragt vor dem Löschen nach
 - 🎙️ **Diktieren:** Spracherkennung direkt auf dem Handy, ohne Cloud
-- 📞 **Telefonieren:** freihändig mit der KI sprechen, sie antwortet mit einer natürlichen Stimme vom Handy selbst
+- 🎭 **Persönlichkeit:** vom sachlichen Assistenten bis zum guten Freund oder zur Trainerin
 - 📅 **Kalender und Aufgaben:** Wiederholungen und pünktliche Erinnerungen
 - 🛒 **Einkaufslisten**, 🏋️ **Trainingspläne** und 📝 **Notizen:** so viele du willst
 - ↩️ **Rückgängig:** nach dem Löschen und für alles, was die KI geändert hat
@@ -36,13 +40,14 @@ Alles geht auch ohne KI von Hand.
 
 ## Loslegen
 
-1. APK aufs Handy laden, antippen und installieren (Android 10 oder neuer).
-2. Für den Chat einen KI-Anbieter eintragen: Adresse und API-Key. Es geht jede OpenAI-kompatible Schnittstelle, auch ein eigener Server im WLAN.
-3. Loslegen. Alles Weitere steht in der **[Anleitung](docs/BEDIENUNG.md)**.
+1. APK aus dem [neuesten Release](https://github.com/mogeldev/tellday/releases/latest) aufs Handy laden, antippen und installieren. Updates einfach darüber installieren, deine Daten bleiben erhalten.
+2. Für den Chat einen KI-Anbieter eintragen: Adresse und API-Key. Es geht jede OpenAI-kompatible Schnittstelle, auch ein eigener Server im WLAN. Für OpenAI, deploy.com, OpenRouter, DeepSeek und OpenCode gibt es Vorlagen.
+3. Zum Telefonieren im Chat auf den Hörer tippen. Beim ersten Mal lädt die App dafür Stimme und Spracherkennung, zusammen gut 220 MB.
+4. Loslegen. Alles Weitere steht in der **[Anleitung](docs/BEDIENUNG.md)**.
 
 ## Deine Daten
 
-Einträge und Chats liegen auf deinem Handy, Einträge auf Wunsch auch in deiner Android-Sicherung. Sprachaufnahmen verlassen das Gerät nie. An den KI-Anbieter gehen die Chat-Nachrichten samt Fotos, das Gedächtnis und die Einträge, die die KI für ihre Antwort liest.
+Einträge und Chats liegen auf deinem Handy, Einträge auf Wunsch auch in deiner Android-Sicherung. Sprachaufnahmen verlassen das Gerät nie, auch beim Telefonieren nicht: Erkennung und Stimme laufen auf dem Handy, verschickt wird nur der erkannte Text. An den KI-Anbieter gehen die Chat-Nachrichten samt Fotos, das Gedächtnis und die Einträge, die die KI für ihre Antwort liest.
 
 ## Mehr
 

@@ -148,7 +148,7 @@ Wichtig ist immer: Die **Base-URL endet vor** `/chat/completions`, meist auf `/v
 
 **DeepSeek:** verlangt bei Anfragen mit Tools zu jeder früheren Antwort deren Gedankengang (`reasoning_content`), sonst HTTP 400. Heißt das Modell „…deepseek…“, schickt die App ihn mit und setzt `…` ein, wo er fehlt (z. B. nach einem Modellwechsel).
 
-**OpenCode:** Die Modellauswahl zeigt nur Modelle, die Chat Completions können; GPT, Claude und Gemini laufen dort über andere Schnittstellen. Kostenlose Modelle gibt OpenCode nur für die eigene App frei (HTTP 403). OpenCode Go ist laut Anbieter für Programmier-Agenten gedacht, andere Nutzung kann er einschränken. An `opencode.ai` schickt die App zusätzlich `x-opencode-session` (Dateiname des Chats, eine Zeitangabe) und die Kennung `Tellday/1.0`.
+**OpenCode:** Die Modellauswahl zeigt nur Modelle, die Chat Completions können; GPT, Claude und Gemini laufen dort über andere Schnittstellen. Kostenlose Modelle gibt OpenCode nur für die eigene App frei (HTTP 403). OpenCode Go ist laut Anbieter für Programmier-Agenten gedacht, andere Nutzung kann er einschränken. An `opencode.ai` schickt die App zusätzlich `x-opencode-session` (Dateiname des Chats, eine Zeitangabe) und die Kennung `Tellday/1.1`.
 
 **Hinweise für lokale Server**
 

@@ -667,7 +667,7 @@ object Agent {
             p.url.trimEnd('/') + "/chat/completions",
             body.toString(),
             bearer(p.key),
-            headers = if (hostName(p.url) == "opencode.ai") mapOf("x-opencode-session" to session, "User-Agent" to "Tellday/1.0") else emptyMap(),
+            headers = if (hostName(p.url) == "opencode.ai") mapOf("x-opencode-session" to session, "User-Agent" to "Tellday/1.1") else emptyMap(),
             onLine = onText?.let { say -> { line -> chunk(line)?.optJSONObject("delta")?.let { d -> (d.opt("content") as? String)?.takeIf(String::isNotEmpty)?.let(say) } } },
             onOpen = onOpen,
         )
