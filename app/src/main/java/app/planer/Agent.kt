@@ -750,22 +750,28 @@ object Agent {
             runCatching { JSONObject(l.substring(5)) }.getOrNull()?.let { if (!it.isNull("error")) return it.toString() }
         }
         val texts = mapOf("content" to StringBuilder(), "reasoning_content" to StringBuilder()) // den Gedankengang verlangt DeepSeek zurück
-        val calls = sortedMapOf<Int, JSONObject>()
+        val calls = mutableListOf<JSONObject>()
+        val byIndex = HashMap<Int, JSONObject>()
         var finish: String? = null
         for (c in res.lineSequence().mapNotNull(::chunk)) {
             if (!c.isNull("error")) return JSONObject().put("error", c.get("error")).toString()
-            if (!c.isNull("finish_reason")) finish = c.getString("finish_reason")
+            if (!c.isNull("finish_reason")) finish = c.getString("finish_reason").ifEmpty { null } ?: finish // manche schicken in jedem Stück ein leeres
             val d = c.optJSONObject("delta") ?: continue
             texts.forEach { (k, all) -> (d.opt(k) as? String)?.let(all::append) }
             val parts = d.optJSONArray("tool_calls") ?: continue
             for (i in 0 until parts.length()) {
                 val part = parts.getJSONObject(i)
                 val f = part.optJSONObject("function")
-                // Name und id kommen einmal, die Argumente in Stücken
-                val call = calls.getOrPut(part.optInt("index", i)) { JSONObject().put("type", "function").put("function", JSONObject().put("name", "").put("arguments", "")) }
-                if (!part.isNull("id")) call.put("id", part.getString("id"))
+                // Name und id kommen einmal (danach bei manchen leer), die Argumente in Stücken
+                val id = if (part.isNull("id")) "" else part.getString("id")
+                val name = if (f == null || f.isNull("name")) "" else f.getString("name")
+                val index = part.optInt("index", i)
+                // Manche nummerieren mehrere Aufrufe nicht oder alle gleich: Eine andere id mit Namen beginnt den nächsten
+                val call = byIndex[index]?.takeUnless { id.isNotEmpty() && name.isNotEmpty() && it.has("id") && it.getString("id") != id }
+                    ?: JSONObject().put("type", "function").put("function", JSONObject().put("name", "").put("arguments", "")).also { byIndex[index] = it; calls += it }
+                if (id.isNotEmpty() && !call.has("id")) call.put("id", id)
                 val g = call.getJSONObject("function")
-                f?.optString("name")?.takeIf { it.isNotEmpty() && !f.isNull("name") }?.let { g.put("name", it) }
+                if (name.isNotEmpty()) g.put("name", name)
                 (f?.opt("arguments") as? String)?.let { g.put("arguments", g.getString("arguments") + it) }
             }
         }
@@ -773,8 +779,8 @@ object Agent {
         if (finish == null && res.lineSequence().none { it.startsWith("data:") && it.substring(5).trim() == "[DONE]" }) throw IOException(tr("Die Antwort brach mittendrin ab", "The answer broke off midway"))
         val m = JSONObject().put("content", texts.getValue("content").toString().ifEmpty { null } ?: JSONObject.NULL)
         texts.getValue("reasoning_content").toString().ifEmpty { null }?.let { m.put("reasoning_content", it) }
-        calls.forEach { (i, c) -> if (!c.has("id")) c.put("id", "call_$i") }
-        if (calls.isNotEmpty()) m.put("tool_calls", JSONArray(calls.values.toList()))
+        calls.forEachIndexed { i, c -> if (!c.has("id")) c.put("id", "call_$i") }
+        if (calls.isNotEmpty()) m.put("tool_calls", JSONArray(calls))
         return JSONObject().put("choices", JSONArray().put(JSONObject().put("message", m).putOpt("finish_reason", finish))).toString()
     }
 

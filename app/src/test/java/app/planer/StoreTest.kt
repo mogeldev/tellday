@@ -223,6 +223,16 @@ class StoreTest {
     }
 
     @Test
+    fun aMovedReminderEndsThePostponedOne() {
+        val id = Store.add("tasks", JSONObject().put("title", "x").put("remind_at", "2030-01-01T09:00")).getInt("id")
+        fun after(key: String, value: Any) = Store.update("tasks", id, JSONObject().put("snoozed", "2030-01-01T10:00")).let { Store.update("tasks", id, JSONObject().put(key, value))!!.has("snoozed") }
+        assertTrue(after("title", "y"))
+        assertTrue(after("remind_at", "2030-01-01T09:00")) // nichts geändert
+        assertFalse(after("remind_at", "2030-01-02T09:00"))
+        assertFalse(after("remind_at", JSONObject.NULL))
+    }
+
+    @Test
     fun aBackupReplacesAllEntriesAndCanBeUndone() {
         val f = File.createTempFile("replace", ".db").apply { delete() }
         Store.load(f)

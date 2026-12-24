@@ -127,7 +127,10 @@ object Store {
     @Synchronized
     fun update(kind: String, id: Int, fields: JSONObject): JSONObject? {
         val merged = list(kind).find { it.getInt("id") == id } ?: return null
+        val remind = merged.opt("remind_at")
         fields.keys().forEach { if (fields.isNull(it)) merged.remove(it) else merged.put(it, fields.get(it)) } // null entfernt das Feld; eine fremde id verwirft write
+        // Die Erinnerung ist verlegt oder weg: Das „In 1 Stunde nochmal“ der alten gilt dann nicht mehr
+        if (kind == "tasks" && !fields.has("snoozed") && merged.opt("remind_at") != remind) merged.remove("snoozed")
         if (kind == "recipes") normalizeRecipe(merged)
         validate(kind, merged, fields)
         complete(kind, merged)

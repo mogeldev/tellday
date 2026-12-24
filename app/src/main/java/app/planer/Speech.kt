@@ -189,7 +189,11 @@ private fun english(text: String): String {
     fun month(name: String) = MONTHS_EN.first { it.startsWith(name.take(3)) }
     WORDS_EN.forEach { (from, to) -> s = s.replace(from, to) }
     // Reihenfolge zählt wie im Deutschen: erst das Längste
+    sub("""(?<=\d\s?[aApP]\.?[mM]\.?)\s?[-–]\s?(?=\d)""") { " to " } // „10am-12pm“
     sub("""\b(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])(?:T(\d\d:\d\d))?""") { g -> "${MONTHS_EN[g[2].toInt() - 1]} ${ordinalEn(g[3])}, ${yearEn(g[1])}" + if (g[4].isEmpty()) "" else " at ${g[4]}" }
+    // „May 3-5“ und „3-5 May“ vor den einzelnen Tagen: Der Strich stünde sonst nicht mehr zwischen zwei Ziffern
+    sub("""\b($MONTH_EN)\s+(0?[1-9]|[12]\d|3[01])(?:st|nd|rd|th)?[-–](0?[1-9]|[12]\d|3[01])(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?(?![\d:]|\s?[aApP]\.?[mM]\b)""") { g -> "${month(g[1])} ${ordinalEn(g[2])} to ${ordinalEn(g[3])}" + if (g[4].isEmpty()) "" else ", ${yearEn(g[4])}" }
+    sub("""(?:\b[Tt]he\s+)?(?<![\d,.:])(0?[1-9]|[12]\d|3[01])(?:st|nd|rd|th)?[-–](0?[1-9]|[12]\d|3[01])(?:st|nd|rd|th)?\s+(?:of\s+)?($MONTH_EN)(?![\p{L}])(?:,?\s+(\d{4})(?!\d))?""") { g -> "the ${ordinalEn(g[1])} to the ${ordinalEn(g[2])} of ${month(g[3])}" + if (g[4].isEmpty()) "" else ", ${yearEn(g[4])}" }
     sub("""\b($MONTH_EN)\s+(0?[1-9]|[12]\d|3[01])(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?(?![\d:])""") { g -> "${month(g[1])} ${ordinalEn(g[2])}" + if (g[3].isEmpty()) "" else ", ${yearEn(g[3])}" }
     sub("""(?:\b[Tt]he\s+)?$NUMBER(0?[1-9]|[12]\d|3[01])(?:st|nd|rd|th)?\s+(?:of\s+)?($MONTH_EN)(?![\p{L}])(?:,?\s+(\d{4})(?!\d))?""") { g -> "the ${ordinalEn(g[1])} of ${month(g[2])}" + if (g[3].isEmpty()) "" else ", ${yearEn(g[3])}" }
     sub("""\b(in|since|until|by|from|of|year|${MONTHS_EN.joinToString("|")})\s+(1[1-9]\d\d|20\d\d)(?![\d.,:]*\d|\s?[\p{L}%€°])""") { g -> "${g[1]} ${yearEn(g[2])}" }
@@ -202,6 +206,9 @@ private fun english(text: String): String {
         fun count(n: String, name: String) = "${wordsEn(n)} " + if (n == "1") name else if (name == "penny") "pence" else "${name}s"
         return count(whole, unit) + if (cents.isEmpty() || cents == "00") "" else " and " + count(cents.trimStart('0'), small)
     }
+    // „$5 million“ und „€1.5“: Die Währung steht vorn, gesprochen wird sie hinter der ganzen Zahl
+    sub("""([€$£])\s?(\d+(?:\.\d+)?)\s?(thousand|million|billion)\b""") { g -> "${g[2]} ${g[3]} ${MONEY_EN.getValue(g[1]).first}s" }
+    sub("""([€$£])\s?(\d+\.(?:\d|\d{3,}))(?![\d]|\.\d)""") { g -> "${g[2]} ${MONEY_EN.getValue(g[1]).first}s" }
     sub("""([€$£])\s?(\d+)(?:\.(\d\d))?(?![\d]|\.\d)""") { g -> money(g[1], g[2], g[3]) }
     sub("""(?<![\d.])(\d+)(?:[.,](\d\d))?\s?([€$£])""") { g -> money(g[3], g[1], g[2]) }
     UNITS_EN.forEach { (single, any, name) -> s = s.replace(single, "one ${name.first}").replace(any, " ${name.second}") }

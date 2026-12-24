@@ -1033,7 +1033,8 @@ private fun RecipesTab() {
     val draft = editing
     when {
         draft != null -> key(draft.optInt("id")) { RecipeEditor(draft, { editing = null }) { opened = it; editing = null } }
-        recipe != null -> key(opened) { RecipeView(recipe, { opened = null }) { editing = recipe } }
+        // Mit Portionen und Zutaten im Schlüssel: Ändert die KI sie, während ein anderer Tab offen ist, passten die gemerkte Portionszahl und die Haken nicht mehr
+        recipe != null -> key(opened, recipe.optInt("servings"), ingredients(recipe).toString()) { RecipeView(recipe, { opened = null }) { editing = recipe } }
         else -> RecipeList(all, list, query, { query = it }, { editing = JSONObject() }) { opened = it }
     }
 }
@@ -1140,8 +1141,9 @@ private fun RecipeView(recipe: JSONObject, onClose: () -> Unit, onEdit: () -> Un
             }
         }
     }
-    if (choosing) ChoiceDialog(
-        tr("Auf welche Liste?", "Which list?"), "", lists, selectedGroup(ctx, "lists", "list") ?: lists.first(), { it.getString("name") }, { choosing = false },
+    if (choosing && lists.isNotEmpty()) ChoiceDialog(
+        // selectedGroup liest neu, JSONObject vergleicht aber nur die Identität: den Eintrag aus lists nehmen
+        tr("Auf welche Liste?", "Which list?"), "", lists, selectedGroup(ctx, "lists", "list")?.getInt("id").let { id -> lists.find { it.getInt("id") == id } } ?: lists.first(), { it.getString("name") }, { choosing = false },
     ) { shopOn(it) }
 }
 
@@ -1159,6 +1161,7 @@ private fun RecipeEditor(recipe: JSONObject, onClose: () -> Unit, onSaved: (Int)
     fun count(text: String) = text.trim().toIntOrNull()?.takeIf { it in 1..10_000 }
     val servingsOk = servings.isBlank() || count(servings) != null
     val minutesOk = minutes.isBlank() || count(minutes) != null
+    val rowsOk = rows.none { (name, qty) -> name.isBlank() && qty.isNotBlank() } // eine Menge ohne Namen ginge beim Speichern verloren
     val fields = JSONObject().put("title", title.trim()).put("servings", count(servings) ?: JSONObject.NULL).put("minutes", count(minutes) ?: JSONObject.NULL)
         .put("ingredients", ingredientsJson(rows)).put("steps", steps.trim().ifEmpty { JSONObject.NULL }).put("source", source.trim().ifEmpty { JSONObject.NULL })
     val start = rememberSaveable { fields.toString() }
@@ -1170,9 +1173,11 @@ private fun RecipeEditor(recipe: JSONObject, onClose: () -> Unit, onSaved: (Int)
             IconButton(close) { Icon(Icons.Default.Close, tr("Abbrechen", "Cancel")) }
             Text(if (recipe.has("id")) tr("Rezept bearbeiten", "Edit recipe") else tr("Neues Rezept", "New recipe"), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             TextButton({
-                try { onSaved(upsert("recipes", recipe, fields).getInt("id")) }
+                // Zutaten in derselben Form vergleichen: Fehlten sie im Rezept, gälte die leere Liste sonst als Änderung und löschte, was der Agent inzwischen eingetragen hat
+                val before = JSONObject(recipe.toString()).put("ingredients", ingredientsJson(ingredients(recipe)))
+                try { onSaved(upsert("recipes", before, fields).getInt("id")) }
                 catch (e: Exception) { Toast.makeText(ctx, tr("Rezept nicht gespeichert: ${e.message}", "Recipe not saved: ${e.message}"), Toast.LENGTH_LONG).show() }
-            }, enabled = title.isNotBlank() && servingsOk && minutesOk) { Text(tr("Speichern", "Save")) }
+            }, enabled = title.isNotBlank() && servingsOk && minutesOk && rowsOk) { Text(tr("Speichern", "Save")) }
         }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val num = KeyboardOptions(keyboardType = KeyboardType.Number)

@@ -241,6 +241,22 @@ class CallTest {
     }
 
     @Test
+    fun streamsOfPickyProvidersKeepEveryToolCall() {
+        fun calls(body: String) = ask(llm(mutableListOf(), body)) {}.getJSONArray("tool_calls").let { a -> (0 until a.length()).map(a::getJSONObject) }
+            .map { "${it.getString("id")} ${it.getJSONObject("function").getString("name")} ${it.getJSONObject("function").getString("arguments")}" }
+        fun call(id: String, name: String?, args: String, index: String = "\"index\":0,") = delta("""{"tool_calls":[{$index"id":"$id","function":{"name":${name?.let { "\"$it\"" }},"arguments":${JSONObject.quote(args)}}}]}""")
+        val end = delta("{}", "tool_calls") + "data: [DONE]\n\n"
+        // die id leer in jedem weiteren Stück
+        assertEquals(listOf("c1 add_item {\"a\":1}"), calls(call("c1", "add_item", "{\"a\"") + call("", "", ":1}") + end))
+        // mehrere Aufrufe ohne oder alle mit derselben Nummer
+        for (index in listOf("", "\"index\":0,")) assertEquals(listOf("c1 add_item {}", "c2 list_items {}"), calls(call("c1", "add_item", "{}", index) + call("c2", "list_items", "{}", index) + end))
+        // eine neue id in jedem Stück, der Name aber nur im ersten
+        assertEquals(listOf("c1 add_item {\"a\":1}"), calls(call("c1", "add_item", "{\"a\"") + call("c2", null, ":1}") + end))
+        // ein leerer Schluss ist keiner: Die Verbindung riss danach ab
+        assertThrows(IOException::class.java) { ask(llm(mutableListOf(), delta("""{"content":"Halb"}""", ""))) {} }
+    }
+
+    @Test
     fun aBrokenStreamIsAnErrorAndNotAnAnswer() {
         fun error(body: String) = assertThrows(IOException::class.java) { ask(llm(mutableListOf(), body)) {} }.message!!
         assertTrue(error(delta("""{"content":"Ich lösche"}""")).contains("brach mittendrin ab"))

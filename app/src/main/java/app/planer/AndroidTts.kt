@@ -35,7 +35,8 @@ object AndroidTts {
         val voices = runCatching { e.voices }.getOrNull().orEmpty().filterNotNull()
         val best = pick(voices, wanted, ctx.resources.configuration.locales[0].country, runCatching { e.defaultVoice }.getOrNull()?.name)
         if (best != null) e.voice = best
-        else if (voices.any { usable(it) } || e.setLanguage(Language.current.locale) < TextToSpeech.LANG_AVAILABLE) { close(); throw IOException(missing) }
+        // Nennt sie Stimmen, aber keine passende auf dem Handy, nähme setLanguage womöglich eine aus dem Internet
+        else if (voices.isNotEmpty() || e.setLanguage(Language.current.locale) < TextToSpeech.LANG_AVAILABLE) { close(); throw IOException(missing) }
         // Kennt die App das Geschlecht der Stimme nicht, hilft die Tonhöhe
         e.setPitch(if (best != null && gender(best.name) == wanted) 1f else if (wanted == CallVoice.MANN) 0.75f else 1.1f)
         e.setOnUtteranceProgressListener(object : UtteranceProgressListener() {

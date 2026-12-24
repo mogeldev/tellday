@@ -29,21 +29,29 @@ fun normalizeRecipe(item: JSONObject) {
     }))
 }
 
-private const val FRACTIONS = "½¼¾⅓⅔"
-private val PARTS = listOf(1.0 / 2, 1.0 / 4, 3.0 / 4, 1.0 / 3, 2.0 / 3)
+private const val FRACTIONS = "½¼¾⅓⅔⅛⅜⅝⅞⅕⅖⅗⅘⅙⅚"
+private val PARTS = listOf(1.0 / 2, 1.0 / 4, 3.0 / 4, 1.0 / 3, 2.0 / 3, 1.0 / 8, 3.0 / 8, 5.0 / 8, 7.0 / 8, 1.0 / 5, 2.0 / 5, 3.0 / 5, 4.0 / 5, 1.0 / 6, 5.0 / 6)
 private val NUMBER = Regex("""(\d+)\s+(\d+)/(\d+)|(\d+)/(\d+)|(\d*)\s?([$FRACTIONS])|\d+(?:[.,]\d+)*""")
-/** Zahl oder Bereich am Anfang einer Menge, dahinter die Einheit: „2-3 Zehen“, „1 1/2 TL“, „ca. 200 g“. */
-private val AMOUNT = Regex("""^(\D{0,5}?)($NUMBER)(?:(\s*[-–]\s*)($NUMBER))?(.*)$""", RegexOption.DOT_MATCHES_ALL)
+/** Zahl oder Bereich am Anfang einer Menge, dahinter die Einheit: „2-3 Zehen“, „2 bis 3 Zehen“, „1 1/2 TL“, „ca. 200 g“, „approx. 200 g“. */
+private val AMOUNT = Regex("""^((?i:ungefähr|mindestens|höchstens|approx\.?|about|around|roughly|at least)\s+|\D{0,5}?)($NUMBER)(?:(\s*[-–]\s*|\s+(?:bis|to)\s+)($NUMBER))?(.*)$""", RegexOption.DOT_MATCHES_ALL)
+
+/** Steht in [text] ein Trennzeichen vor Tausendern? „1.500 g“ sind auf Deutsch anderthalb Kilo, auf Englisch „1,500 g“. „0.125 l“ bleibt ein Achtelliter. */
+private fun thousands(text: String, unit: String): Boolean = when {
+    !Regex("""[1-9]\d{0,2}([.,]\d{3})+""").matches(text) -> false
+    // Rezepte aus der anderen Sprache: Tausendstel Gramm und Tausende Kilo gibt es in keiner Küche
+    Regex("""\s*(g|ml)\b.*""", RegexOption.DOT_MATCHES_ALL).matches(unit) -> true
+    Regex("""\s*(kg|l)\b.*""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)).matches(unit) && text.count { !it.isDigit() } == 1 -> false
+    else -> text.none { it == tr(",", ".").single() }
+}
 
 /** null: nicht zu lesen, z. B. „1/0“. */
-private fun value(text: String): Double? {
+private fun value(text: String, unit: String): Double? {
     val g = NUMBER.matchEntire(text)?.groupValues ?: return null
     val v = when {
         g[1].isNotEmpty() -> g[1].toDouble() + g[2].toDouble() / g[3].toDouble()
         g[4].isNotEmpty() -> g[4].toDouble() / g[5].toDouble()
         g[7].isNotEmpty() -> (g[6].toDoubleOrNull() ?: 0.0) + PARTS[FRACTIONS.indexOf(g[7])]
-        // „1.500 g“ sind auf Deutsch anderthalb Kilo, auf Englisch „1,500 g“
-        Regex(tr("""\d{1,3}(\.\d{3})+""", """\d{1,3}(,\d{3})+""")).matches(text) -> text.filter(Char::isDigit).toDouble()
+        thousands(text, unit) -> text.filter(Char::isDigit).toDouble()
         else -> text.replace(',', '.').toDoubleOrNull() ?: return null
     }
     return v.takeIf { it.isFinite() }
@@ -70,8 +78,8 @@ private class Amount(val before: String, val from: Double, val dash: String, val
 private fun amount(qty: String): Amount? {
     // Gruppen von NUMBER zählen mit: 1 davor, 2 Zahl, 10 Strich, 11 zweite Zahl, letzte Einheit
     val g = AMOUNT.find(qty.trim())?.groupValues ?: return null
-    val from = value(g[2]) ?: return null
-    return Amount(g[1], from, g[10], if (g[11].isEmpty()) null else value(g[11]) ?: return null, g.last())
+    val from = value(g[2], g.last()) ?: return null
+    return Amount(g[1], from, g[10], if (g[11].isEmpty()) null else value(g[11], g.last()) ?: return null, g.last())
 }
 
 /** 200 g + 100 g = 300 g; null, wenn sich die Mengen nicht zusammenzählen lassen. */
@@ -89,9 +97,10 @@ fun sum(a: String, b: String): String? {
 fun shop(wanted: List<Pair<String, String>>, list: Int?): Int {
     var target = list
     for ((name, qty) in wanted) {
-        val old = Store.list("shopping").find { it.optInt("list") == target && !it.optBoolean("done") && it.getString("name").trim().equals(name, ignoreCase = true) }
-        val both = old?.optString("qty").orEmpty().let { if (old == null) null else if (it.isEmpty() && qty.isEmpty()) "" else sum(it, qty) }
-        if (old != null && both != null) { if (both.isNotEmpty()) Store.update("shopping", old.getInt("id"), JSONObject().put("qty", both)) }
+        // Derselbe Name kann mehrmals offen sein („2“ und „1 Packung“): den nehmen, dessen Einheit passt
+        val match = Store.list("shopping").filter { it.optInt("list") == target && !it.optBoolean("done") && it.getString("name").trim().equals(name.trim(), ignoreCase = true) }
+            .firstNotNullOfOrNull { old -> old.optString("qty").let { if (it.isEmpty() && qty.isEmpty()) "" else sum(it, qty) }?.let { old to it } }
+        if (match != null) { val (old, both) = match; if (both.isNotEmpty()) Store.update("shopping", old.getInt("id"), JSONObject().put("qty", both)) }
         else target = Store.add("shopping", JSONObject().put("list", target).put("name", name).put("qty", qty.ifEmpty { null }).put("done", false)).getInt("list")
     }
     return target ?: 0

@@ -183,7 +183,8 @@ object Voice {
             tmp.outputStream().use { out ->
                 val buf = ByteArray(64 * 1024)
                 while (true) {
-                    if (cancel) { c.disconnect(); throw IOException(tr("Download abgebrochen", "Download cancelled")) }
+                    // unterbrochen: aufgelegt, noch bevor der Download begann
+                    if (cancel || Thread.interrupted()) { c.disconnect(); throw IOException(tr("Download abgebrochen", "Download cancelled")) }
                     val r = input.read(buf)
                     if (r < 0) break
                     out.write(buf, 0, r)

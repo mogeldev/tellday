@@ -19,6 +19,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
@@ -27,6 +28,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.IOException
@@ -253,7 +255,7 @@ object Call {
         job = scope.launch {
             try {
                 val model = Voice.model(app)
-                val loaded = withContext(Dispatchers.IO) { needed(app).count { Voice.ensureModel(app, it, "") } }
+                val loaded = runInterruptible(Dispatchers.IO) { needed(app).count { Voice.ensureModel(app, it, "") } } // so endet auch ein Download, der beim Auflegen erst Verbindung aufnimmt
                 if (loaded > 0) {
                     // Der Download dauert Minuten: nicht ungefragt zuhören
                     Toast.makeText(app, tr("Alles geladen. Tippe noch einmal auf den Hörer, um zu telefonieren.", "Everything is downloaded. Tap the phone icon again to start the call."), Toast.LENGTH_LONG).show()
@@ -284,12 +286,13 @@ object Call {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Toast.makeText(app, tr("Telefonat beendet: ${e.message}", "Call ended: ${e.message}"), Toast.LENGTH_LONG).show()
+                if (isActive) Toast.makeText(app, tr("Telefonat beendet: ${e.message}", "Call ended: ${e.message}"), Toast.LENGTH_LONG).show()
             } finally {
                 audio.abandonAudioFocusRequest(focus)
                 state = null
+                // Erst danach ist das Telefonat vorbei: Sonst schlösse es womöglich die Stimme des nächsten
+                withContext(NonCancellable + Dispatchers.Default) { Tts.close() }
                 Voice.status = null
-                Agent.scope.launch(Dispatchers.Default) { Tts.close() }
                 WorkService.end()
             }
         }
@@ -347,6 +350,7 @@ object Call {
                     guess = this@Call.scope.async(Dispatchers.Default) { recognize(app, model, soFar) }.also { last = it }
                     ear.pause = Endpointer.THINKING
                 } else guess?.let { if (it.isCompleted && it.getCompletionExceptionOrNull() == null && !unfinished(it.getCompleted())) ear.pause = Endpointer.PAUSE }
+                if (!ear.speaking) finished = false // vor dem ersten Wort angetippt: Der Satz endete sonst, sobald er beginnt
                 idle = if (ear.speaking) 0 else idle + 1
                 // Mikrofonsperre: Android liefert lauter Nullen statt eines Fehlers
                 if (!sound && !muted && idle > 3 * SECOND) throw IOException(tr("Mikrofon ist gesperrt oder wird von einer anderen App benutzt", "The microphone is blocked or in use by another app"))
