@@ -23,6 +23,7 @@ Du tippst oder sprichst, Tellday kümmert sich um Termine, Aufgaben, Einkauf, Tr
 - 🌅 **Heute:** Termine, Aufgaben, Training und Einkauf auf einen Blick, auch als Widget
 - 💬 **KI-Chat:** bedient die ganze App, sucht im Web und nennt die Quellen, liest Fotos, erstellt PDFs
 - 🎙️ **Diktieren:** Spracherkennung direkt auf dem Handy, ohne Cloud
+- 📞 **Telefonieren:** freihändig mit der KI sprechen, sie antwortet mit einer natürlichen Stimme vom Handy selbst
 - 📅 **Kalender und Aufgaben:** Wiederholungen und pünktliche Erinnerungen
 - 🛒 **Einkaufslisten**, 🏋️ **Trainingspläne** und 📝 **Notizen:** so viele du willst
 - ↩️ **Rückgängig:** nach dem Löschen und für alles, was die KI geändert hat

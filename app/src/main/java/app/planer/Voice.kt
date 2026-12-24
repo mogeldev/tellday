@@ -21,17 +21,26 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 
+/** Modelldatei auf dem Handy, geladen beim ersten Gebrauch. */
+interface ModelFile {
+    val title: String
+    val url: String
+    val file: String
+    val sizeMb: Int
+    val sha256: String
+
+    fun path(ctx: Context) = File(ctx.noBackupFilesDir, file) // nicht im Backup: siehe initApp
+}
+
 /** Sprachmodelle zur Auswahl. [ramMb]: so viel Arbeitsspeicher muss das Handy haben (wie Android ihn meldet, also etwas unter der Werbeangabe). */
-enum class SpeechModel(val title: String, val note: String, repo: String, rev: String, val file: String, val sizeMb: Int, val ramMb: Int, val sha256: String) {
+enum class SpeechModel(override val title: String, val note: String, repo: String, rev: String, override val file: String, override val sizeMb: Int, val ramMb: Int, override val sha256: String) : ModelFile {
     BASE("Whisper base", "schnell, macht mehr Fehler", "whisper-base", "42fcd2077de47c36d779309e0e91b76ec620f56d", "whisper-base-Q8_0.gguf", 85, 1500, "81c069428bc8a24551a8169cf31cf09bcfd9d4cf50389ae281323c9aa9648c81"),
     SMALL("Whisper small", "genauer, aber langsamer", "whisper-small", "4afdc7942ecf1997f359deae48a63506b062eac4", "whisper-small-Q8_0.gguf", 270, 2500, "9b9c8811bbcc82a7766f0fb0925614bdacb0923b2cc630daeac17108b655b860"),
     MEDIUM("Whisper medium", "noch genauer, aber sehr langsam", "whisper-medium", "60cfb00405a9a5bb85ee347ef93b68df7a311dc5", "whisper-medium-Q4_K_M.gguf", 504, 3500, "6c9cad9c41d1fa0fcc624898f7ee3485b66127627878081a5655c6f6f3ce20ab"),
     PARAKEET("Parakeet v3", "am genauesten, braucht viel Speicher", "parakeet-tdt-0.6b-v3", "d8d8c32cb2017c57e5307767343e97870f8a7f53", "parakeet-tdt-0.6b-v3-Q4_K_M.gguf", 485, 5000, "b68557be1e3c40207fd7c4bd9d63f1d3316b963f15325bfb0cc16a8bb0ffd181");
 
     // Fester Commit statt "main": Eine neue Datei beim Anbieter bräche sonst die Prüfsumme
-    val url = "https://huggingface.co/handy-computer/$repo-gguf/resolve/$rev/$file"
-
-    fun path(ctx: Context) = File(ctx.noBackupFilesDir, file) // nicht im Backup: siehe initApp
+    override val url = "https://huggingface.co/handy-computer/$repo-gguf/resolve/$rev/$file"
 
     /** Warum das Modell auf diesem Handy nicht (gut) läuft; null: passt. */
     fun problem(p: Phone, downloaded: Boolean): String? = when {
@@ -58,7 +67,7 @@ data class Phone(val ramMb: Long, val freeMb: Long, val cores: Int, val oldCpu: 
  * Das Modell wird beim ersten Gebrauch geladen und per SHA-256 geprüft.
  */
 object Voice {
-    private const val RATE = 16_000 // Whisper erwartet 16 kHz mono float
+    const val RATE = 16_000 // Whisper erwartet 16 kHz mono float
     // shortcut: erst aufnehmen, dann erkennen (kein Live-Text), max. 120 s; für Live-Anzeige transcribe_stream_begin nutzen
     private const val MAX_SECONDS = 120
 
@@ -86,14 +95,14 @@ object Voice {
     /** Erster Tipp: aufnehmen. Zweiter Tipp: stoppen, der erkannte Text landet in [text]. Während eines Modell-Downloads: abbrechen. */
     fun toggle(ctx: Context) {
         if (recording) { recording = false; return }
-        if (status != null) { cancel = true; return } // lädt oder erkennt gerade
+        if (status != null) { cancelDownload(); return } // lädt oder erkennt gerade
         val app = ctx.applicationContext
         status = "Bitte warten…" // sofort setzen: sperrt zweiten Tipp während Verbindungsaufbau
         WorkService.begin(app)
         scope.launch {
             try {
                 val model = model(app)
-                if (withContext(Dispatchers.IO) { ensureModel(app, model) }) {
+                if (withContext(Dispatchers.IO) { ensureModel(app, model, " – zum Abbrechen erneut tippen") }) {
                     // Der Download dauert Minuten: nicht ungefragt aufnehmen
                     Toast.makeText(app, "Sprachmodell geladen. Tippe zum Diktieren auf das Mikrofon.", Toast.LENGTH_LONG).show()
                     return@launch
@@ -117,12 +126,20 @@ object Voice {
         }
     }
 
-    private fun recognize(ctx: Context, model: SpeechModel, pcm: FloatArray): String {
-        if (!loaded) {
-            System.loadLibrary("planer_voice") // erst hier: wer nie diktiert, lädt sie nicht
-            nativeInit(ctx.applicationInfo.nativeLibraryDir)
-            loaded = true
-        }
+    fun cancelDownload() { cancel = true }
+
+    /** Vor jedem nativen Aufruf, auch für [Tts]. Erst dann: Wer nie spricht, lädt die Bibliothek nicht. */
+    @Synchronized
+    fun loadNative(ctx: Context) {
+        if (loaded) return
+        System.loadLibrary("planer_voice")
+        nativeInit(ctx.applicationInfo.nativeLibraryDir)
+        loaded = true
+    }
+
+    /** Lädt [model] in den Speicher, wenn es nicht schon dort ist. */
+    private fun open(ctx: Context, model: SpeechModel) {
+        loadNative(ctx)
         if (opened != model) {
             if (session != 0L) nativeClose(session) // vor dem Öffnen: nie zwei Modelle gleichzeitig im Speicher
             session = 0L
@@ -130,21 +147,28 @@ object Voice {
             session = nativeOpen(model.path(ctx).path)
             opened = model
         }
+    }
+
+    /** Ohne [pcm]: nur vorbereiten, damit der erste Satz nicht aufs Laden wartet. */
+    @Synchronized
+    fun recognize(ctx: Context, model: SpeechModel, pcm: FloatArray): String {
+        open(ctx, model)
+        if (pcm.isEmpty()) return ""
         return String(nativeRun(session, pcm, "de,en"), Charsets.UTF_8).trim()
     }
 
-    /** true, wenn das Modell erst geladen werden musste. */
-    private fun ensureModel(ctx: Context, model: SpeechModel): Boolean {
+    /** true, wenn das Modell erst geladen werden musste. [hint] steht hinter dem Fortschritt in [status]. */
+    fun ensureModel(ctx: Context, model: ModelFile, hint: String): Boolean {
         ctx.noBackupFilesDir.listFiles { f -> f.name.endsWith(".part") }?.forEach { it.delete() } // Reste abgebrochener Downloads
         val f = model.path(ctx)
         if (f.exists()) return false
         val tmp = File(f.path + ".part")
-        try { download(model, tmp) } catch (e: Exception) { tmp.delete(); throw e } // bis zu 500 MB nicht liegen lassen
+        try { download(model, tmp, hint) } catch (e: Exception) { tmp.delete(); throw e } // bis zu 500 MB nicht liegen lassen
         if (!tmp.renameTo(f)) throw IOException("Modell konnte nicht gespeichert werden")
         return true
     }
 
-    private fun download(model: SpeechModel, tmp: File) {
+    private fun download(model: ModelFile, tmp: File, hint: String) {
         val c = URL(model.url).openConnection() as HttpURLConnection
         c.connectTimeout = 20_000
         c.readTimeout = 60_000
@@ -163,7 +187,7 @@ object Voice {
                     out.write(buf, 0, r)
                     md.update(buf, 0, r)
                     done += r
-                    status = "Lade ${model.title} (${total / 1_000_000} MB) … ${done * 100 / total} % – zum Abbrechen erneut tippen"
+                    status = "Lade ${model.title} (${total / 1_000_000} MB) … ${done * 100 / total} %$hint"
                 }
             }
         }
@@ -171,28 +195,38 @@ object Voice {
         if (hex(md.digest()) != model.sha256) throw IOException("Modell beschädigt (Prüfsumme), bitte erneut versuchen")
     }
 
-    @SuppressLint("MissingPermission") // Berechtigung fragt die UI vor toggle() ab
     private fun record(): FloatArray {
+        val out = FloatArray(RATE * MAX_SECONDS)
+        var n = 0
+        mic(RATE / 10) { block ->
+            val fits = minOf(block.size, out.size - n)
+            block.copyInto(out, n, 0, fits)
+            n += fits
+            recording && n < out.size
+        }
+        return out.copyOf(n)
+    }
+
+    /** Nimmt auf und gibt [onBlock] Stücke von [size] Werten, bis es false liefert. */
+    @SuppressLint("MissingPermission") // Berechtigung fragt die UI vorher ab
+    fun mic(size: Int, onBlock: (FloatArray) -> Boolean) {
         val min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_FLOAT)
         val rec = AudioRecord(
             MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_FLOAT, maxOf(min, RATE * 4),
         )
         if (rec.state != AudioRecord.STATE_INITIALIZED) { rec.release(); throw IOException("Mikrofon nicht verfügbar") }
-        val out = FloatArray(RATE * MAX_SECONDS)
-        var n = 0
         rec.startRecording()
         try {
-            while (recording && n < out.size) {
-                val r = rec.read(out, n, minOf(RATE / 10, out.size - n), AudioRecord.READ_BLOCKING)
+            do {
+                val block = FloatArray(size)
+                val r = rec.read(block, 0, size, AudioRecord.READ_BLOCKING)
                 if (r < 0) throw IOException("Aufnahmefehler $r")
-                n += r
-            }
+            } while (onBlock(block))
         } finally {
             rec.stop()
             rec.release()
         }
-        return out.copyOf(n)
     }
 }
 

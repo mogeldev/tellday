@@ -7,6 +7,10 @@ Tellday enthält oder nutzt die folgenden Teile anderer Urheber. Für sie gilt j
 | transcribe.cpp | MIT | `app/src/main/cpp/transcribe.cpp/`, in der App |
 | ggml (mit Teilen von llamafile/Mozilla und YaRN) | MIT | darin `ggml/`, in der App |
 | miniz | MIT | darin `src/third_party/miniz/`, in der App |
+| articulino.cpp (© 2026 eigenhand; für Tellday geändert: GELU in `src/ops_cpu.cpp`) | Apache 2.0 | `app/src/main/cpp/articulino.cpp/`, in der App |
+| pocketfft | BSD 3-Clause | darin `third_party/pocketfft/`, in der App |
+| Stimme „Frau“: Cici Fyre, [Voice Clip Packs](https://opengameart.org/content/voice-clip-packs-for-visual-novels-and-rpgs) | CC0 1.0 | `app/src/main/assets/voices/hell1.wav`, in der App |
+| Stimme „Mann“: „Butter“, [Unmute Voice Donation Project](https://huggingface.co/kyutai/tts-voices) | CC0 1.0 | `app/src/main/assets/voices/butter.wav`, in der App |
 | Jetpack Compose und weitere AndroidX-Bibliotheken | Apache 2.0 | in der App |
 | Kotlin-Standardbibliothek, kotlinx.coroutines, JetBrains-Annotationen | Apache 2.0 | in der App |
 | Guava (ListenableFuture) | Apache 2.0 | in der App |
@@ -19,8 +23,9 @@ Die Sprachmodelle sind nicht enthalten. Die App lädt sie auf Wunsch von Hugging
 |---|---|---|
 | Whisper base, small, medium | OpenAI | Apache 2.0 |
 | Parakeet TDT 0.6b v3 | NVIDIA | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| Articulino-DE-EN-Realtime-Stream-TTS (Stimme) | eigenhand | Apache 2.0, Hinweise [unten](#articulino-stimm-modell) |
 
-Beide Modelle wurden von handy-computer in das GGUF-Format umgewandelt und verkleinert (quantisiert).
+Whisper und Parakeet wurden von handy-computer in das GGUF-Format umgewandelt und verkleinert (quantisiert).
 
 ## transcribe.cpp (MIT)
 
@@ -101,6 +106,80 @@ SOFTWARE.
 ```
 
 YaRN (`rope_yarn` in `ggml-cpu/ops.cpp`): MIT licensed. Copyright (c) 2023 Jeffrey Quesnelle and Bowen Peng. Es gilt derselbe MIT-Text wie oben.
+
+## pocketfft (BSD 3-Clause)
+
+```
+Copyright (C) 2010-2018 Max-Planck-Society
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+
+* Redistributions of source code must retain the above copyright notice, this
+  list of conditions and the following disclaimer.
+* Redistributions in binary form must reproduce the above copyright notice, this
+  list of conditions and the following disclaimer in the documentation and/or
+  other materials provided with the distribution.
+* Neither the name of the copyright holder nor the names of its contributors may
+  be used to endorse or promote products derived from this software without
+  specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR
+ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
+ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+## Articulino (Stimm-Modell)
+
+```
+Articulino-DE-EN-Realtime-Stream-TTS
+Copyright 2026 eigenhand
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+---------------------------------------------------------------------------
+Training data
+---------------------------------------------------------------------------
+The model was trained on the following corpora. The first three are licensed
+under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), which
+requires this attribution. Keep this NOTICE when you redistribute the model.
+
+- Emilia-YODAS, German subset. Haorui He et al., Amphion, "Emilia: An
+  Extensive, Multilingual, and Diverse Speech Dataset for Large-Scale Speech
+  Generation" (2024); built on YODAS (Xinjian Li et al., ESPnet / WAVLab).
+  CC BY 4.0. https://huggingface.co/datasets/amphion/Emilia-Dataset
+  Only the YODAS part was used; the rest of Emilia (CC BY-NC 4.0) was not.
+- Hi-Fi TTS 2, selected English chapters. Ryan Langman et al., NVIDIA.
+  CC BY 4.0. https://huggingface.co/datasets/nvidia/hifitts-2
+- CML-TTS, German. Frederico S. Oliveira et al. CC BY 4.0.
+  https://www.openslr.org/146/
+
+Also used, without an attribution requirement:
+- Mozilla Common Voice 27.0, German. CC0 1.0. https://commonvoice.mozilla.org
+- Thorsten-Voice datasets, Thorsten Mueller. CC0 1.0. https://www.thorsten-voice.de
+- HUI-Audio-Corpus-German, iisys (Hof University). Audio from LibriVox
+  (public domain). https://github.com/iisys-hof/HUI-Audio-Corpus-German
+
+No changes were made to the content of these corpora other than resampling to
+24 kHz, cutting, filtering and text normalization for training.
+
+---------------------------------------------------------------------------
+Design credit
+---------------------------------------------------------------------------
+The overall recipe (letter-level text, duration predictor, flow-matching DiT
+on 25 Hz latents, 16-step teacher distilled with DMD2 into a 4-step student,
+separate latent decoder) follows the model card of EMA Lightning by Canberk
+Aslan (Apache License 2.0), https://huggingface.co/canberkkkkkk/ema-lightning.
+No code, weights, data or samples of EMA Lightning are included or were used.
+```
 
 ## miniz (MIT)
 

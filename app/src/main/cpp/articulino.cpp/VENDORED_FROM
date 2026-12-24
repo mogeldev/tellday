@@ -1,0 +1,4 @@
+45d945cf982e8da03ed878b4ddf76360b768b9a3
+https://github.com/eigenhand/articulino.cpp
+Übernommen: src, include, third_party/pocketfft und die Lizenztexte. ggml kommt aus ../transcribe.cpp/ggml statt aus dem eigenen Submodul.
+Geändert: src/ops_cpu.cpp, GELU ohne AVX2 (Handys) als vektorisierbare Fassung derselben Formel statt std::erf je Wert.

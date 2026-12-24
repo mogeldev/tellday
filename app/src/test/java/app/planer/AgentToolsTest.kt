@@ -756,6 +756,57 @@ class AgentToolsTest {
     }
 
     @Test
+    fun entriesArriveInEveryShapeProvidersSendThem() {
+        val chat = newChat()
+        fun run(tool: String, args: String) = Agent.runTool(app, tool, args, chat)
+        run("add_item", """{"kind":"shopping","item":{"name":"Milch","qty":"1 l"}}""")
+        run("add_item", """{"kind":"shopping","item":"{\"name\":\"Eier\"}"}""") // als Text
+        assertTrue(run("add_item", """{"kind":"shopping","item":{}}""").contains("direkt neben kind")) // so kam es bei deploy.com an
+        run("add_item", """{"kind":"shopping","name":"Mehl"}""") // was die KI darauf schickt
+        run("add_item", """{"kind":"shopping","item":{},"name":"Salz"}""")
+        assertEquals(listOf("Milch", "Eier", "Mehl", "Salz"), Store.list("shopping").map { it.getString("name") })
+        assertTrue(Store.list("shopping").none { it.has("kind") || it.has("item") })
+
+        val id = Store.list("shopping")[0].getInt("id")
+        fun milk() = Store.list("shopping")[0]
+        run("update_item", """{"kind":"shopping","id":$id,"fields":{"done":true},"remove":["qty"]}""")
+        assertTrue(milk().getBoolean("done"))
+        assertFalse(milk().has("qty"))
+        run("update_item", """{"kind":"shopping","id":$id,"name":"Hafermilch"}""")
+        assertEquals("Hafermilch", milk().getString("name"))
+        assertTrue(milk().getBoolean("done"))
+        run("update_item", """{"kind":"shopping","id":$id,"fields":{"done":null}}""") // null entfernt weiterhin
+        assertFalse(milk().has("done"))
+        assertTrue(run("update_item", """{"kind":"shopping","id":$id,"fields":{}}""").contains("kam leer an"))
+    }
+
+    @Test
+    fun manyEntriesGoInAtOnceAndABadOneDoesNotStopTheRest() {
+        val chat = newChat()
+        val res = Agent.runTool(app, "add_item", """{"kind":"shopping","items":[{"name":"Milch"},{"qty":"2"},{"name":"Eier","qty":"6"}]}""", chat)
+        assertEquals(listOf("Milch", "Eier"), Store.list("shopping").map { it.getString("name") })
+        assertTrue(res, res.startsWith("Fehler: Eintrag 2 fehlt noch")) // vorn, damit der Chat es rot zeigt
+        assertEquals(3, res.lines().size)
+        assertEquals(2, chat.changes.map { it.id }.distinct().count { id -> Store.list("shopping").any { it.getInt("id") == id } })
+        assertTrue(chat.undoChanges())
+        assertEquals(0, Store.list("shopping").size)
+        val task = Agent.runTool(app, "add_item", """{"kind":"tasks","items":[{"title":"x","remind_min":5}]}""", chat)
+        assertTrue(task, task.contains("remind_min' wirkt bei tasks nicht")) // dieselben Prüfungen wie einzeln
+        assertEquals(0, Store.list("tasks").size)
+    }
+
+    @Test
+    fun everyFieldAnEntryCanHaveIsNamedInTheTools() {
+        // Strenge Anbieter lassen nur durch, was hier steht
+        val all = setOf("name", "list", "qty", "done", "plan", "exercise", "day", "sets", "reps", "weight", "title", "text", "note", "start", "remind_min", "repeat", "until", "skip", "due", "remind_at")
+        for ((tool, key) in listOf("add_item" to "item", "update_item" to "fields")) {
+            val f = (0 until TOOLS.length()).map { TOOLS.getJSONObject(it).getJSONObject("function") }.first { it.getString("name") == tool }
+            val p = f.getJSONObject("parameters").getJSONObject("properties")
+            for (o in listOfNotNull(p.getJSONObject(key), p.optJSONObject("items")?.getJSONObject("items"))) assertEquals(all, o.getJSONObject("properties").keys().asSequence().toSet())
+        }
+    }
+
+    @Test
     fun toolErrorsGoBackToTheModelInsteadOfCrashing() {
         assertTrue(Agent.runTool(app, "add_item", "{kaputt", newChat()).startsWith("Fehler"))
         // remind_min als Text würde später die Kalender-Anzeige crashen

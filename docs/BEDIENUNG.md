@@ -64,13 +64,14 @@ Der Chat-Tab ist die Zentrale: Alles, was die anderen Tabs können, kann der Age
 - Nachricht unten eingeben und auf den Pfeil tippen. Während der Agent arbeitet, läuft ein Fortschrittsbalken und Senden ist gesperrt. Du kannst die App dabei verlassen oder den Bildschirm ausschalten. Dauert es länger, zeigt Android so lange „Tellday arbeitet …“ an. Klappt es nicht, während du die App nicht offen hast, bekommst du eine Benachrichtigung.
 - Ein angefangener Text bleibt stehen, wenn du den Tab wechselst.
 - **Diktieren:** Auf das Mikrofon neben ⊕ tippen, sprechen, erneut tippen. Der erkannte Text wird ans Eingabefeld angehängt und kann vor dem Senden korrigiert werden. Siehe [Spracheingabe](#spracheingabe).
+- **Telefonieren:** Solange nichts getippt ist, steht rechts neben dem Eingabefeld ein Hörer. Siehe [Telefonieren](#telefonieren).
 - **Bild mitschicken:** Auf **⊕** links neben dem Eingabefeld tippen und ein Bild wählen. Über dem Eingabefeld erscheint „Bild angehängt“, mit ✕ lässt es sich wieder entfernen. Text dazu ist optional. Das Bild erscheint danach in deiner Nachricht. Siehe [Bilder](#bilder).
 - Werkzeugaufrufe des Agenten erscheinen als kleine graue Zeilen (z. B. `⚙ add_item`, `⚙ web_search`). So ist nachvollziehbar, was er getan hat. Hat etwas nicht geklappt, steht der Grund rot darunter.
 - Antworten werden mit Markdown formatiert: Überschriften, Listen, **fett**, *kursiv*, `Code`, Codeblöcke und Links. Links lassen sich antippen. Stammt die Adresse weder aus der Suche noch von dir, steht sie ausgeschrieben dahinter.
 - Antworttext lässt sich durch langes Drücken markieren und kopieren.
 - Hat der Agent im Web gesucht, stehen unter seiner Antwort die Seiten **„Aus dem Web“**: zuerst die, die er gelesen hat, dann weitere Treffer. Antippen öffnet sie im Browser deines Handys. Auch Adressen im Antworttext lassen sich antippen.
 - Erzeugt der Agent eine Datei, erscheint im Verlauf ein Chip **„Öffnen: Download/…“**.
-- Das Zahnrad **⚙** oben rechts auf jedem Tab öffnet die Einstellungen der ganzen App: KI-Schnittstellen, Spracheingabe, Gedächtnis und Persönlichkeit. Das Menü **⋮** daneben betrifft nur den offenen Chat.
+- Das Zahnrad **⚙** oben rechts auf jedem Tab öffnet die Einstellungen der ganzen App: KI-Schnittstellen, Spracheingabe, Telefonieren, Gedächtnis und Persönlichkeit. Das Menü **⋮** daneben betrifft nur den offenen Chat.
 - **⚙ → KI-Schnittstellen** zeigt alle eingetragenen Anbieter: antippen zum Ändern oder Löschen, unten einen weiteren hinzufügen.
 
 **Stoppen, Nochmal, Rückgängig**
@@ -190,6 +191,35 @@ Unter **⚙ → Spracheingabe**:
 - Eigennamen und Fachbegriffe erkennt ein kleines Modell nicht immer richtig. Vor dem Senden kurz drüberlesen oder ein größeres Modell wählen.
 - Während der Aufnahme in der App bleiben, sonst schaltet Android das Mikrofon stumm. Den Tab wechseln kannst du: Der Text steht danach im Eingabefeld.
 - Mikrofon-Berechtigung später entziehen: *Einstellungen → Apps → Tellday → Berechtigungen*.
+
+### Telefonieren
+
+Du sprichst, die KI antwortet mit einer Stimme, und danach hört sie wieder zu. Sie kann dabei alles, was sie im Chat auch kann.
+
+**Erster Anruf:** Auf den Hörer im Chat tippen. Die App fragt einmal, ob sie die Stimme (**137 MB**) laden darf, dazu das Sprachmodell, falls du noch nie diktiert hast. Danach tippst du noch einmal auf den Hörer.
+
+**Im Gespräch**
+
+| Anzeige | Bedeutung | Antippen der Mitte |
+|---------|-----------|--------------------|
+| Hört zu | Sprich einfach. Nach knapp einer Sekunde Pause gilt dein Satz als fertig. Der Kreis zeigt, wie laut du ankommst. | beendet deinen Satz sofort, praktisch bei Lärm |
+| Denkt nach … oder der aktuelle Schritt, z. B. „Ich schaue im Netz nach: …“ | Die KI arbeitet. Bleibt es länger still, sagt die App, was gerade passiert, oder dass die KI noch dran ist. | bricht ab |
+| Spricht | Das Mikrofon ist aus, damit sie sich nicht selbst hört. | sie verstummt, du bist dran |
+
+- **Stumm** schaltet das Mikrofon ab, **Auflegen** oder die Zurück-Taste beendet das Gespräch. Sagst du eine Minute lang nichts, legt die App von selbst auf (stumm geschaltet nach fünf Minuten).
+- **Löschen** macht die KI am Telefon erst, wenn du auf ihre Rückfrage Ja gesagt hast. Neues und Änderungen trägt sie sofort ein. Nach dem Auflegen kannst du alles aus dem Gespräch über dem Eingabefeld zurücknehmen.
+- Das Gespräch steht als Text im Chat, du kannst dort tippend weitermachen.
+- Bleib in der App: Verlässt du sie oder schaltest den Bildschirm aus, legt sie auf. Was die KI gerade erledigt, macht sie noch fertig. Auch ein echter Anruf beendet das Gespräch.
+
+**Einstellen** unter **⚙ → Telefonieren**
+
+- **Stimme:** *Frau* (hell und freundlich) oder *Mann* (tief und lebhaft). Wie die KI redet, stellst du getrennt davon unter **⚙ → Persönlichkeit** ein.
+- **KI-Modell:** *Wie im Chat* oder ein eigenes nur fürs Telefonieren. Ein schnelles Modell ohne langes Nachdenken verkürzt die Pausen am meisten. 
+- **Denkaufwand:** Weniger Nachdenken heißt kürzere Pausen. *Automatisch* nimmt den Denkaufwand des Chats, bei einem eigenen Modell *Standard*. *Aus* ist am schnellsten, kann aber nicht jedes Modell: Meldet der Anbieter einen Fehler, stelle wieder *Automatisch* ein.
+
+Am schnellsten versteht dich meist **Parakeet v3** (**⚙ → Spracheingabe**). Whisper small und medium brauchen auf vielen Handys mehrere Sekunden je Satz.
+
+Erkennung und Stimme laufen auf dem Handy. An den KI-Anbieter geht nur der Text.
 
 ### Bilder
 
@@ -356,4 +386,7 @@ Der Agent speichert Dateien über das Tool `create_file` im öffentlichen Ordner
 | „Spracheingabe: Modell beschädigt (Prüfsumme)“ | Download abgebrochen oder verändert | erneut tippen, der Download startet neu |
 | App schließt sich beim Erkennen | Zu wenig Arbeitsspeicher für das Sprachmodell | unter **⚙ → Spracheingabe** ein kleineres wählen |
 | „Spracheingabe: Mikrofon ist gesperrt oder wird von einer anderen App benutzt“ | z. B. ein Anruf, oder das Mikrofon ist in den Schnelleinstellungen gesperrt | Anruf oder andere App beenden, Sperre aufheben |
+| „Telefonat beendet: Ein anderer Anruf läuft“ | Eine andere App hält den Ton fest | Anruf dort beenden |
+| Im Telefonat endet dein Satz nicht | Musik, Fernseher oder Stimmen im Raum: Die App hört keine Pause | in die Mitte tippen, wenn du fertig bist |
+| „Das hat leider nicht geklappt.“ | Die KI hat einen Fehler gemeldet, er steht darunter und danach im Chat | siehe `Fehler: …` oben |
 | Diktat sehr langsam | älteres Gerät, lange Aufnahme | kürzere Abschnitte diktieren |

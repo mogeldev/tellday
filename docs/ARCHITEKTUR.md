@@ -11,6 +11,7 @@ Technische Dokumentation für Entwickler: Aufbau des Codes, Datenfluss, Datenhal
 - [KI-Agent](#ki-agent)
 - [Bilder](#bilder)
 - [Spracheingabe](#spracheingabe)
+- [Telefonieren](#telefonieren)
 - [Benachrichtigungen und Erinnerungen](#benachrichtigungen-und-erinnerungen)
 - [Dateiausgabe](#dateiausgabe)
 - [Oberfläche](#oberfläche)
@@ -26,7 +27,7 @@ Technische Dokumentation für Entwickler: Aufbau des Codes, Datenfluss, Datenhal
 ## Grundsätze
 
 - **Ein Weg für alle Änderungen.** UI und KI-Agent rufen dieselben Funktionen in `Store` auf. Was in der Oberfläche geht, geht auch per Chat und umgekehrt. Validierung und Erinnerungsplanung greifen so immer.
-- **Plattform statt Bibliotheken.** Netzwerk (`HttpURLConnection`), JSON (`org.json`), Datenbank (`SQLiteDatabase`), PDF (`PdfDocument`), Alarme (`AlarmManager`), Downloads (`MediaStore`) und Audio (`AudioRecord`) sind Android-Bordmittel. Dazu kommen nur Compose/Material 3, `activity-compose` und für die Spracheingabe die native Engine transcribe.cpp.
+- **Plattform statt Bibliotheken.** Netzwerk (`HttpURLConnection`), JSON (`org.json`), Datenbank (`SQLiteDatabase`), PDF (`PdfDocument`), Alarme (`AlarmManager`), Downloads (`MediaStore`) und Audio (`AudioRecord`) sind Android-Bordmittel. Dazu kommen nur Compose/Material 3, `activity-compose` und für Spracheingabe und Stimme die nativen Engines transcribe.cpp und articulino.cpp.
 - **Wenig Schichten.** Kein ViewModel, kein DI, kein Repository-Interface. Zustand liegt in zwei Singletons (`Store`, `Agent`), die Compose direkt beobachtet.
 
 ---
@@ -42,9 +43,14 @@ Technische Dokumentation für Entwickler: Aufbau des Codes, Datenfluss, Datenhal
 | [`TodayWidget.kt`](../app/src/main/java/app/planer/TodayWidget.kt) | Widget für den Startbildschirm |
 | [`Markdown.kt`](../app/src/main/java/app/planer/Markdown.kt) | Markdown → `AnnotatedString` für Chat-Antworten |
 | [`Voice.kt`](../app/src/main/java/app/planer/Voice.kt) | Spracheingabe: Modell-Download mit SHA-256-Prüfung, Aufnahme (`AudioRecord`), Aufruf der nativen Erkennung |
+| [`Call.kt`](../app/src/main/java/app/planer/Call.kt) | Telefonat: Ablauf (`Call`), Satzende am Mikrofon (`Endpointer`), Sprachausgabe (`Tts`), Stimmen (`CallVoice`) |
+| [`Speech.kt`](../app/src/main/java/app/planer/Speech.kt) | Text fürs Vorlesen: Sätze aus dem Datenstrom (`Sentences`), Zahlen, Uhrzeiten, Daten und Abkürzungen ausschreiben (`speakable`) |
 | [`cpp/voice.cpp`](../app/src/main/cpp/voice.cpp) | JNI-Brücke: `nativeInit` (CPU-Variante wählen), `nativeOpen`/`nativeClose` (Modell laden, freigeben), `nativeRun` (PCM → UTF-8-Text) |
-| [`cpp/CMakeLists.txt`](../app/src/main/cpp/CMakeLists.txt) | baut `libplaner_voice.so` aus voice.cpp + transcribe.cpp |
+| [`cpp/tts.cpp`](../app/src/main/cpp/tts.cpp) | JNI-Brücke zur Sprachausgabe: Modell laden, Stimme setzen, Text → PCM |
+| [`cpp/CMakeLists.txt`](../app/src/main/cpp/CMakeLists.txt) | baut `libplaner_voice.so` aus voice.cpp, tts.cpp, transcribe.cpp und articulino.cpp |
 | `cpp/transcribe.cpp/` | übernommene Engine (MIT), Stand in `VENDORED_FROM` |
+| `cpp/articulino.cpp/` | übernommene Sprachausgabe (Apache 2.0), Stand und Änderungen in `VENDORED_FROM` |
+| `assets/voices/` | Klangvorlagen der Stimmen, je rund 6 s, CC0 |
 | `assets/THIRD-PARTY-NOTICES.md` | Lizenztexte der fremden Bestandteile, landen in der APK |
 | [`AndroidManifest.xml`](../app/src/main/AndroidManifest.xml) | Berechtigungen, Activity, Receiver, Widget, Vordergrunddienst, Cleartext-Freigabe |
 
@@ -133,7 +139,7 @@ Gespeichert wird höchstens, was Android wieder lesen kann (600.000 Zeichen je E
 
 ### Einstellungen
 
-SharedPreferences `settings`, Schlüssel `providers` (JSON-Array der KI-Schnittstellen: `{id, name, url, key}`), `speech_model` (Name aus `SpeechModel`), `persona` (Name aus `Persona`, Tonfall des Assistenten), `last_effort` (Name aus `Effort`, Vorgabe für den Denkaufwand neuer Chats), `last_model` (Vorgabe für neue Chats: `{provider, id, context}`, `context` 0 = Größe unbekannt), `list` und `plan` (zuletzt gewählte Einkaufsliste und Trainingsplan), `reminded_until` (bis wann Erinnerungen gezeigt sind, Epoch-Millis) und `reminded_zone` (die Zeitzone dazu). Die einzelne Schnittstelle aus älteren Versionen (`base_url`, `api_key`, `model`) übernimmt `Agent.loadProviders`.
+SharedPreferences `settings`, Schlüssel `providers` (JSON-Array der KI-Schnittstellen: `{id, name, url, key}`), `speech_model` (Name aus `SpeechModel`), `call_voice` (Name aus `CallVoice`), `call_model` (eigenes Modell fürs Telefonieren wie `last_model`, fehlt: wie im Chat), `call_effort` (Name aus `Effort`, fehlt: automatisch), `persona` (Name aus `Persona`, Tonfall des Assistenten), `last_effort` (Name aus `Effort`, Vorgabe für den Denkaufwand neuer Chats), `last_model` (Vorgabe für neue Chats: `{provider, id, context}`, `context` 0 = Größe unbekannt), `list` und `plan` (zuletzt gewählte Einkaufsliste und Trainingsplan), `reminded_until` (bis wann Erinnerungen gezeigt sind, Epoch-Millis) und `reminded_zone` (die Zeitzone dazu). Die einzelne Schnittstelle aus älteren Versionen (`base_url`, `api_key`, `model`) übernimmt `Agent.loadProviders`.
 
 ---
 
@@ -154,7 +160,7 @@ Jeder Chat ist ein `Chat`-Objekt mit eigenem Verlauf, `busy` und `error`; mehrer
 5. **Stopp** (`stop()`): bricht den Job ab und trennt die Verbindung. Netzaufrufe laufen über `abandonable`, damit es sofort weitergeht; Tools, die etwas ändern, laufen zu Ende (`NonCancellable`). Offene `tool_calls` bekommen die Antwort „Nicht ausgeführt“, der Verlauf bleibt also gültig und `retry` kann fortsetzen.
 6. `finally`: `busy = false`, Verlauf speichern, `WorkService.end()`. Blieb die Nachricht ohne Antwort und ist die App nicht zu sehen (`MainActivity.visible`), kommt eine Benachrichtigung.
 
-**Rückgängig:** `runTool` zeichnet Änderungen mit `Store.record` in `Chat.changes` auf (bis zur nächsten Nachricht, nur im Arbeitsspeicher). `undoChanges` nimmt sie zurück und vermerkt das im Verlauf, damit das Modell es weiß.
+**Rückgängig:** `runTool` zeichnet Änderungen mit `Store.record` in `Chat.changes` auf (bis zur nächsten getippten Nachricht oder zum nächsten Telefonat, nur im Arbeitsspeicher). `undoChanges` nimmt sie zurück und vermerkt das im Verlauf, damit das Modell es weiß.
 
 **Gedächtnis:** `Agent.system()` hängt alle Einträge aus `memory` an den System-Prompt. Nach `web_search`/`fetch_url` sperrt `runTool` das Schreiben dorthin bis zur nächsten Nutzer-Nachricht (`Chat.readWeb`).
 
@@ -167,6 +173,8 @@ Die vollständige Tool-Referenz steht in [AGENT.md](AGENT.md#tools).
 ### HTTP
 
 `http(url, body?, auth?, publicOnly?)` ist ein Helfer für LLM-API, Suche und Seitenabruf: 20 s Verbindungsaufbau, 180 s Lesen (30 s ohne `body`, also bei allem außer der KI), bei Status außerhalb 2xx eine `IOException` mit den ersten 300 Zeichen der Fehlerantwort.
+
+Mit `onLine` (Telefonat) bekommt der Aufrufer jede Zeile, sobald sie da ist; `Agent.request` baut daraus mit `joined` die normale Antwort.
 
 Mit `publicOnly` (Seitenabruf) prüft `requirePublic()` jede Adresse **vor** der Anfrage, auch jedes Weiterleitungsziel (höchstens 5), und es werden höchstens 2 Mio. Zeichen gelesen.
 
@@ -259,10 +267,58 @@ Gemessen im Emulator (x86_64, 4 Kerne eines Ryzen 7 5700X; auf Handys dauert es 
 - `Voice` hat einen eigenen App-weiten Scope (Main). Download und Aufnahme laufen auf `Dispatchers.IO`, die Erkennung auf `Dispatchers.Default`.
 - `Voice.status` (Text für die UI, `null` = bereit) und `Voice.recording` sind Compose-State. Solange `status` gesetzt ist, startet `toggle()` nichts Neues; während eines Downloads bricht es ihn ab. So läuft nie mehr als eine Erkennung auf der Session.
 - Musste das Modell erst geladen werden, beginnt danach keine Aufnahme; ein Toast bittet um einen neuen Tipp.
+- Auch ein Telefonat setzt `status` und sperrt so das Diktat.
 - Der erkannte Text steht in `Voice.text`, bis der Chat ihn ins Eingabefeld übernimmt. So überlebt er einen Tabwechsel.
 - Ist das Mikrofon gesperrt oder belegt, liefert Android lauter Nullen. Dann meldet die App das, statt die Stille zu erkennen.
 - Fehler (Netz, Prüfsumme, Mikrofon, Engine) erscheinen als Toast. Der Zustand wird im `finally` zurückgesetzt.
 - Texte kommen als UTF-8-Bytes aus JNI (nicht als `jstring`), weil `NewStringUTF` bei 4-Byte-Zeichen abstürzen kann.
+
+---
+
+## Telefonieren
+
+```
+Hörer im Chat ──► Call.start(): Modelle laden, Tonfokus holen
+   │
+   ▼
+listen()   Voice.mic() ─► Endpointer (Satzende an der Lautstärke) ─► PCM
+   │
+   ▼
+Voice.recognize() ─► Text ─► Chat.send(…, live) ─► Agent.request(stream)
+                                                      │ Text stückweise
+                                                      ▼
+                        Sentences ─► speakable() ─► Tts.say() ─► AudioTrack
+   ▲                                                                 │
+   └──────────────────────── fertig vorgelesen ──────────────────────┘
+```
+
+- **Halbduplex:** Das Mikrofon ist aus, solange die KI spricht. Sonst hörte sie sich über den Lautsprecher selbst. Unterbrochen wird durch Antippen.
+- **Kurze Pausen:** Der erste Satz wird vorgelesen, während die KI noch schreibt, und immer ein Satz im Voraus berechnet. Sehr kurze Sätze („Klar!“) warten auf den nächsten, allein klingen sie unnatürlich.
+- **Satzende:** `Endpointer` vergleicht die Lautstärke mit dem Grundrauschen, das er laufend mitschätzt. 120 ms laut beginnen einen Satz, 0,9 s leise beenden ihn.
+- **Kein stummes Warten:** Solange die KI arbeitet, prüft `Call.answer`, wie lange nichts zu hören war. `Patience` sagt nach 2,5 s den aktuellen Schritt an (`step` übersetzt den Tool-Aufruf, jeden Satz nur einmal je Antwort), sonst nach 8 s ein Lebenszeichen, dann in langsam wachsenden Abständen. Die Ansagen kommen von der App, stehen nicht im Verlauf und gehen nicht an die KI.
+- **Nur im Vordergrund:** `MainActivity.onStop` legt auf (Android liefert im Hintergrund Stille), lässt einen Download aber weiterlaufen. Verliert die App den Tonfokus, z. B. durch einen Anruf, legt sie auch auf.
+- **Verlauf:** Das Gespräch läuft über denselben `Chat` wie Getipptes. `Live` trägt Modell und Textempfänger einer Runde. Nutzt sie ein anderes Modell als der Chat, bringt `neutralize` den Verlauf davor und danach auf das reine OpenAI-Format.
+- **Auflegen** während einer Antwort beendet nur Ton und Mikrofon; die KI erledigt ihren Auftrag im Chat zu Ende.
+
+### Sprachausgabe
+
+- **articulino.cpp** (Apache 2.0) liest deutschen und englischen Text mit dem Klang einer kurzen Vorlage. Es rechnet mit demselben ggml wie transcribe.cpp und steckt in derselben Bibliothek, die APK wächst dadurch kaum. Auf arm64 leitet `articulino_cpu.cpp` seine Aufrufe an die zur Laufzeit gewählte CPU-Variante weiter.
+- **Geändert** ist eine Stelle: Die Funktion GELU war nur für PC-Prozessoren (AVX2) beschleunigt, jetzt kann der Compiler sie auch fürs Handy vektorisieren.
+- **Modell:** `articulino-q8_0.gguf` (137 MB, Apache 2.0) von Hugging Face, fester Commit, SHA-256 geprüft, abgelegt wie die Sprachmodelle.
+- **Stimmen:** `CallVoice` nennt je Stimme die Vorlage in `assets/voices` (WAV, 24 kHz, mono, 16 Bit, 3 bis 8 s, 44 Bytes Kopf).
+- **Threads:** halb so viele wie Kerne, höchstens 4. Landet ein Thread auf einem langsamen Kern, warten alle auf ihn.
+- **Zahlen:** Das Modell kennt nur Buchstaben. Der Prompt bittet die KI, alles auszuschreiben, `speakable` fängt den Rest ab.
+
+Gemessen auf einem Mittelklasse-Handy (Snapdragon 7s Gen 2, 8 Kerne), mit einer Test-App und Articulinos eigenem ggml:
+
+| | Dauer |
+|-|-|
+| Kurzer Satz (1,5 s Ton), 4 Threads | 0,09 s |
+| Langer Satz (6 s Ton), 4 Threads | 0,33 s |
+| Langer Satz, 6 Threads | 17 s |
+| 2 s Sprache erkennen: Parakeet v3 / Whisper base / Whisper small | 0,4 s / 1,4 s / 5,0 s |
+
+Mit dem gemeinsamen ggml war die Stimme im Emulator rund anderthalbmal so langsam wie in der Test-App, auf Handys ist das noch nicht nachgemessen.
 
 ---
 
@@ -328,8 +384,8 @@ Mit `edited` gilt nur die letzte Minute als „seit dem letzten Aufruf“: Ein T
 
 | Berechtigung | Wofür |
 |--------------|-------|
-| `INTERNET` | LLM-API, Websuche, Seitenabruf, einmaliger Download des Sprachmodells |
-| `RECORD_AUDIO` | Spracheingabe (Laufzeitabfrage beim ersten Tipp aufs Mikrofon) |
+| `INTERNET` | LLM-API, Websuche, Seitenabruf, einmaliger Download von Sprachmodell und Stimme |
+| `RECORD_AUDIO` | Spracheingabe und Telefonieren (Laufzeitabfrage beim ersten Tipp auf Mikrofon oder Hörer) |
 | `POST_NOTIFICATIONS` | Benachrichtigungen (Laufzeitabfrage ab Android 13) |
 | `RECEIVE_BOOT_COMPLETED` | Erinnerungen nach Neustart neu planen |
 | `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC` | KI-Antworten und Downloads laufen weiter, wenn die App im Hintergrund ist |
@@ -419,8 +475,20 @@ Keine Speicher- oder Foto-Berechtigung: `MediaStore.Downloads` und der Foto-Pick
 | `AgentToolsTest.fetchReadsPagesButNeverReachesTheLocalNetwork` | Abruf samt Weiterleitung ins Heimnetz, präparierte Seiten |
 | `AgentToolsTest.memoryIsLockedAfterReadingTheWebUntilTheUserWritesAgain` | Nach einem Web-Tool kein Schreiben ins Gedächtnis |
 | `AgentToolsTest.searchResultWithoutSnippetDoesNotShiftTheOthers` | Suchtreffer ohne Snippet verschiebt die anderen nicht |
+| `AgentToolsTest.entriesArriveInEveryShapeProvidersSendThem`, `everyFieldAnEntryCanHaveIsNamedInTheTools` | Einträge auch als Text oder neben `kind`, leere mit Hinweis; alle Felder in der Tool-Beschreibung |
+| `AgentToolsTest.manyEntriesGoInAtOnceAndABadOneDoesNotStopTheRest` | Mehrere Einträge in einem Aufruf, Fehler zuerst, gemeinsam rücknehmbar |
 | `AgentToolsTest.toolErrorsGoBackToTheModelInsteadOfCrashing` | `runTool` liefert bei kaputtem JSON und `remind_min` als Text „Fehler…“, nichts wird gespeichert |
 | `AgentToolsTest.fetchBlocksLocalNetwork` | `requirePublic` sperrt Loopback, private IPv4-Netze, 100.64.0.0/10, Link-Local und IPv6-ULA |
+| `CallTest.numbersDatesAndAbbreviationsAreSpelledOut` | Zahlen, Uhrzeiten, Daten, Beträge, Einheiten und Abkürzungen als Wörter |
+| `CallTest.anythingCanBeSpokenWithoutCrashing` | 20.000 zufällige Texte: kein Absturz, keine Ziffer bleibt übrig |
+| `CallTest.sentencesComeOutAsSoonAsTheyAreComplete` | Sätze aus dem Datenstrom, egal wie er zerteilt ist |
+| `CallTest.aPauseEndsTheSentenceEvenInANoisyRoom`, `aRoomThatGetsLouderDoesNotKeepTheSentenceOpen` | Beginn und Ende eines Satzes am Mikrofon, auch bei Rauschen |
+| `CallTest.voicesAreReadyToUse` | Klangvorlagen haben das erwartete Format |
+| `CallTest.aStreamGivesTheSameAnswerAsAPlainReply`, `aBrokenStreamIsAnErrorAndNotAnAnswer` | Datenstrom wird zur normalen Antwort, Abbrüche zum Fehler |
+| `CallTest.onThePhoneNothingIsDeletedWithoutAsking` | Löschen erst nach Rückfrage, eigenes Modell, Rückgängig fürs ganze Gespräch |
+| `CallTest.longWaitsAreFilledButShortOnesAreNot`, `stepsAreNamedInPlainWords` | Ansagen bei langem Warten, keine bei schnellen Antworten |
+| `CallTest.theCallHasItsOwnEffortAndReportsItsSteps` | Eigener Denkaufwand, Tool-Aufrufe werden gemeldet |
+| `CallTest.typedMessagesStayAsTheyWere`, `aDeletedProviderFallsBackToTheChatModel` | Tippen bleibt unverändert, Modellwahl fürs Telefonieren |
 | `NoteEditorTest.notesAreSavedOnTabChangeAndWhenLeavingTheApp` | Oberfläche: Notizen speichern von selbst, Änderungen der KI bleiben |
 | `MarkdownTest.unknownLinksShowTheirAddress` | Links zu unbekannten oder vorgetäuschten Adressen zeigen die Adresse |
 | `MarkdownTest.aCodeBlockOnOneLineKeepsItsText` | Codeblock in einer Zeile |
@@ -429,7 +497,7 @@ Keine Speicher- oder Foto-Berechtigung: `MediaStore.Downloads` und der Foto-Pick
 
 Alle außer `MarkdownTest` laufen mit **Robolectric**, weil sie Android-Funktionen brauchen. Beim ersten Lauf lädt Robolectric einmalig die Android-Laufzeit (`android-all`) aus Maven Central.
 
-**Nicht automatisiert getestet** und nur manuell auf dem Gerät prüfbar: der Rest der Oberfläche, echte LLM-Anbieter, die Live-Suche, PDF-Ausgabe, Bildverarbeitung, ob Android Alarme pünktlich auslöst, das Widget auf dem Startbildschirm und die Spracheingabe (Aufnahme, Modell-Download, native Erkennung). Die native Bibliothek läuft nur auf Android, nicht in JVM-Tests.
+**Nicht automatisiert getestet** und nur manuell auf dem Gerät prüfbar: der Rest der Oberfläche, echte LLM-Anbieter, die Live-Suche, PDF-Ausgabe, Bildverarbeitung, ob Android Alarme pünktlich auslöst, das Widget auf dem Startbildschirm sowie Spracheingabe und Telefonat (Mikrofon, Modell-Download, native Erkennung und Stimme, Lautsprecher). Die native Bibliothek läuft nur auf Android, nicht in JVM-Tests.
 
 ---
 
@@ -454,6 +522,7 @@ adb install -r app\build\outputs\apk\release\app-release.apk
 | JDK | 17 |
 | NDK / CMake | 30.0.16248370 / 3.22.1 |
 | transcribe.cpp | übernommen, Commit siehe `cpp/transcribe.cpp/VENDORED_FROM` |
+| articulino.cpp | übernommen, Commit siehe `cpp/articulino.cpp/VENDORED_FROM` |
 | compileSdk / targetSdk / minSdk | 35 / 35 / 29 |
 | Compose BOM | 2024.12.01 (Material 3, material-icons-core) |
 | activity-compose | 1.9.3 |
@@ -478,6 +547,9 @@ Bewusste Vereinfachungen. Die meisten sind im Code mit `shortcut:` markiert.
 | `chats/*.json` | Nur die letzten 3 Nutzer-Nachrichten eines Chats behalten ihr Bild | alte Bilder sichtbar bleiben sollen → Bilder separat speichern |
 | Spracheingabe | Erst aufnehmen, dann erkennen, kein Live-Text während des Sprechens; max. 120 s | Live-Anzeige gewünscht → Streaming-API von transcribe.cpp (`transcribe_stream_begin`) |
 | Spracheingabe | Nur arm64-v8a und x86_64 gebaut | ältere 32-Bit-Geräte unterstützt werden sollen → `armeabi-v7a` in `abiFilters` |
+| `Endpointer` | Unterscheidet nicht zwischen Stimme und anderem Lärm; bei Musik endet der Satz erst durch Antippen | das im Alltag stört → Silero VAD |
+| Telefonat | Kein Unterbrechen per Stimme, nur im Vordergrund, kein Bluetooth-Mikrofon | gewünscht → Echounterdrückung (`VOICE_COMMUNICATION`), Vordergrunddienst mit Typ `microphone` |
+| `speakable()` | Kennt gängige Schreibweisen, keine Brüche, römischen Zahlen oder gebeugten Zahlwörter („einem“) | etwas falsch vorgelesen wird → Regel ergänzen |
 | `charsetOf()` | Beachtet nur die Kodierung, die der Server nennt, nicht `<meta charset>` | Seiten mit kaputten Umlauten auffallen → auch das HTML auswerten |
 | Datenbank | Kein Schema-Versioning (`CREATE TABLE IF NOT EXISTS`) | sich das Schema ändert → `SQLiteOpenHelper` mit `onUpgrade` |
 
@@ -502,5 +574,7 @@ Bewusste Vereinfachungen. Die meisten sind im Code mit `shortcut:` markiert.
 **System-Prompt ändern:** `Agent.system()`.
 
 **Weiteres Sprachmodell:** In `Voice.kt` einen Eintrag in `SpeechModel` ergänzen. Die SHA-256 steht in der Hugging-Face-API (`/api/models/<repo>/tree/main`, Feld `lfs.oid` der Datei; das äußere `oid` ist nur eine SHA-1). Verfügbare Modelle stehen in `docs/models/` des transcribe.cpp-Repositorys.
+
+**Weitere Stimme:** Eine saubere Aufnahme von 5 bis 8 s mit Einverständnis der sprechenden Person nach `assets/voices` legen, in `CallVoice` eintragen und in `THIRD-PARTY-NOTICES.md` nennen. Umwandeln: `ffmpeg -i in.wav -ac 1 -ar 24000 -map_metadata -1 -fflags +bitexact -flags:a +bitexact -c:a pcm_s16le name.wav`.
 
 **transcribe.cpp aktualisieren:** Die Ordner `CMakeLists.txt`, `cmake/`, `include/`, `src/`, `ggml/` und die Lizenzdateien aus dem Upstream-Repo nach `app/src/main/cpp/transcribe.cpp/` kopieren und `VENDORED_FROM` aktualisieren. Die GPU-Backend-Ordner unter `ggml/src/` außer `ggml-cpu` und die Ordner `ggml/{examples,tests,docs,ci,scripts}` wieder weglassen. Meldet der Linker für arm64 fehlende `ggml_…`-Funktionen, `asr4all_stubs.cpp` anpassen; braucht asr4all sie nicht mehr, die Datei löschen. Danach prüfen, ob sich die C-API in `include/transcribe.h` geändert hat.

@@ -17,6 +17,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.asImageBitmap
 import org.json.JSONArray
@@ -27,6 +28,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -57,11 +59,13 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -114,7 +118,12 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStart() { super.onStart(); visible = true }
-    override fun onStop() { super.onStop(); visible = false }
+    override fun onStop() {
+        super.onStop()
+        visible = false
+        // Im Hintergrund hörte das Mikrofon nur Stille. Ein Download läuft weiter
+        if (Call.state != Call.State.LOADING) Call.hangUp()
+    }
 
     companion object {
         /** Der Nutzer sieht die App gerade. */
@@ -157,7 +166,7 @@ private fun <T> ChoiceDialog(title: String, text: String, options: List<T>, sele
                     RadioButton(o == selected, null)
                     Column(Modifier.padding(start = 12.dp)) {
                         Text(name(o))
-                        note?.let { Text(it(o), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        note?.invoke(o)?.takeIf(String::isNotEmpty)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
                 }
             }
@@ -186,9 +195,10 @@ fun App() {
     val snackbar = remember { SnackbarHostState() }
     val tabFont = with(LocalDensity.current) { 11.dp.toSp() } // wächst nicht mit der Schriftgröße: Sechs Namen passen sonst nicht nebeneinander
     val ctx = LocalContext.current
-    // Beim Diktieren bleibt der Bildschirm an: Sonst liefert Android der App nur noch Stille
+    // Beim Diktieren und Telefonieren bleibt der Bildschirm an: Sonst liefert Android der App nur noch Stille
     val view = LocalView.current
-    if (Voice.recording) DisposableEffect(view) {
+    val calling = Call.state != null
+    if (Voice.recording || calling) DisposableEffect(view) {
         view.keepScreenOn = true
         onDispose { view.keepScreenOn = false }
     }
@@ -201,7 +211,8 @@ fun App() {
     // Im Chat über der Eingabezeile: „Rückgängig“ läge sonst genau auf „Senden“
     val snackbarSpace = if (tab == 1) 72.dp else 0.dp
     // displayCutout: Im Querformat verdeckte das Kameraloch sonst den Rand
-    Scaffold(contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout), snackbarHost = { SnackbarHost(snackbar, Modifier.imePadding().padding(bottom = snackbarSpace)) }, bottomBar = {
+    // Beim Telefonieren liegt der Anruf darüber: Vorleser (TalkBack) sollen dann nur ihn sehen
+    Scaffold(if (calling) Modifier.clearAndSetSemantics {} else Modifier, contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout), snackbarHost = { SnackbarHost(snackbar, Modifier.imePadding().padding(bottom = snackbarSpace)) }, bottomBar = {
         NavigationBar {
             tabs.forEachIndexed { i, (label, icon) ->
                 NavigationBarItem(i == tab, { tab = i }, { Icon(icon, null) }, label = { Text(label, maxLines = 1, softWrap = false, fontSize = tabFont, letterSpacing = 0.sp) },
@@ -221,6 +232,7 @@ fun App() {
             }
         }
     }
+    if (calling) CallScreen()
 }
 
 @Composable
@@ -240,17 +252,20 @@ private fun SettingsMenu(onProvidersClosed: () -> Unit = {}) {
     var speech by remember { mutableStateOf(false) }
     var memory by remember { mutableStateOf(false) }
     var persona by remember { mutableStateOf(false) }
+    var calls by remember { mutableStateOf(false) }
     Box {
         IconButton({ open = true }) { Icon(Icons.Default.Settings, "Einstellungen") }
         DropdownMenu(open, { open = false }) {
             DropdownMenuItem({ Text("KI-Schnittstellen") }, { open = false; providers = true })
             DropdownMenuItem({ Text("Spracheingabe") }, { open = false; speech = true })
+            DropdownMenuItem({ Text("Telefonieren") }, { open = false; calls = true })
             DropdownMenuItem({ Text("Gedächtnis") }, { open = false; memory = true })
             DropdownMenuItem({ Text("Persönlichkeit") }, { open = false; persona = true })
         }
     }
     if (providers) ProvidersDialog { providers = false; onProvidersClosed() }
     if (speech) SpeechDialog { speech = false }
+    if (calls) CallDialog { calls = false }
     if (memory) MemoryDialog { memory = false }
     if (persona) ChoiceDialog("Persönlichkeit", "So redet die KI in allen Chats. Was sie tut und darf, bleibt gleich.", Persona.entries, Agent.persona, Persona::title, { persona = false }, Persona::note) { Agent.choosePersona(ctx, it) }
 }
@@ -325,8 +340,16 @@ private fun ChatView(chat: Chat, onList: () -> Unit) {
     LaunchedEffect(Voice.text) {
         if (Voice.text.isNotEmpty()) { input = (input.trimEnd() + " " + Voice.text).trim(); Voice.text = "" }
     }
+    var loading by remember { mutableStateOf<List<ModelFile>>(emptyList()) } // Rückfrage vor dem Download fürs Telefonieren
+    val call = { Call.missing(ctx).let { if (it.isEmpty()) Call.start(ctx, chat) else loading = it } }
+    var afterwards by remember { mutableStateOf(dictate) }
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) dictate() else Toast.makeText(ctx, "Ohne Mikrofon-Berechtigung keine Spracheingabe", Toast.LENGTH_SHORT).show()
+        if (granted) afterwards() else Toast.makeText(ctx, "Ohne Mikrofon-Berechtigung keine Spracheingabe", Toast.LENGTH_SHORT).show()
+    }
+    fun withMic(action: () -> Unit) {
+        if (ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) return action()
+        afterwards = action
+        micPermission.launch(Manifest.permission.RECORD_AUDIO)
     }
     var settings by remember { mutableStateOf(Agent.providers.isEmpty()) }
     var picking by remember { mutableStateOf(false) }
@@ -388,10 +411,7 @@ private fun ChatView(chat: Chat, onList: () -> Unit) {
             IconButton({ pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
                 Icon(Icons.Default.AddCircle, "Bild anhängen")
             }
-            IconButton({
-                if (ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) dictate()
-                else micPermission.launch(Manifest.permission.RECORD_AUDIO)
-            }) {
+            IconButton({ withMic(dictate) }) {
                 Icon(
                     painterResource(android.R.drawable.ic_btn_speak_now),
                     if (Voice.recording) "Aufnahme beenden" else "Spracheingabe",
@@ -400,14 +420,17 @@ private fun ChatView(chat: Chat, onList: () -> Unit) {
             }
             OutlinedTextField(input, { input = it }, Modifier.weight(1f), placeholder = { Text("Nachricht…") }, maxLines = 5)
             if (chat.busy) IconButton(chat::stop) { Icon(Icons.Default.Close, "Stoppen") }
-            else IconButton({ if (provider == null) pickModel() else { chat.send(ctx, input.trim(), image); input = ""; image = null } }, enabled = input.isNotBlank() || image != null) {
+            // Solange nichts getippt ist, steht hier der Hörer statt eines ausgegrauten „Senden“
+            else if (input.isBlank() && image == null) IconButton({ if (Agent.provider(Call.model(chat)) == null) pickModel() else withMic(call) }, enabled = Voice.status == null) { Icon(Icons.Default.Call, "Mit der KI telefonieren") }
+            else IconButton({ if (provider == null) pickModel() else { chat.send(ctx, input.trim(), image); input = ""; image = null } }) {
                 Icon(Icons.AutoMirrored.Filled.Send, "Senden")
             }
         }
     }
     // Nach dem Einrichten gleich das Modell wählen lassen
     if (settings) ProvidersDialog { settings = false; if (provider == null && Agent.providers.isNotEmpty()) picking = true }
-    if (picking) ModelDialog(chat) { picking = false }
+    if (picking) ModelDialog("Modell für diesen Chat", chat.model, { picking = false }) { chat.choose(ctx, it) }
+    if (loading.isNotEmpty()) Confirm("Zum Telefonieren laden?", "Einmalig ${loading.sumOf { it.sizeMb }} MB (${loading.joinToString(" und ") { it.title }}), am besten im WLAN. Danach laufen Erkennung und Stimme auf dem Handy, an den KI-Anbieter geht nur der Text.", { loading = emptyList() }, "Laden") { Call.start(ctx, chat) }
     if (sizing) {
         // Höchstens so viel, wie das Modell kann
         val max = chat.modelLimit
@@ -502,20 +525,19 @@ private fun Sources(links: List<WebLink>) {
 
 private fun tokens(n: Int) = "%,d Tokens".format(Locale.GERMAN, n)
 
-/** Modelle aller Schnittstellen zur Auswahl für diesen Chat. */
+/** Modelle aller Schnittstellen zur Auswahl. */
 @Composable
-private fun ModelDialog(chat: Chat, onDismiss: () -> Unit) {
-    val ctx = LocalContext.current
+private fun ModelDialog(title: String, current: Model?, onDismiss: () -> Unit, onPick: (Model) -> Unit) {
     val results = remember { mutableStateMapOf<String, Result<List<Model>>>() }
     var query by remember { mutableStateOf("") }
     val q = query.trim()
-    val pick = { m: Model -> chat.choose(ctx, m); onDismiss() }
+    val pick = { m: Model -> onPick(m); onDismiss() }
     Agent.providers.forEach { p ->
         LaunchedEffect(p) { results[p.id] = withContext(Dispatchers.IO) { runCatching { Agent.models(p) } } }
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Modell für diesen Chat") },
+        title = { Text(title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(query, { query = it }, label = { Text("Suchen oder Name eingeben") }, singleLine = true)
@@ -529,7 +551,7 @@ private fun ModelDialog(chat: Chat, onDismiss: () -> Unit) {
                             else if (found.isFailure) Text("Liste nicht geladen: ${found.exceptionOrNull()?.message}. Du kannst den Modellnamen oben eingeben.", color = MaterialTheme.colorScheme.error)
                             else if (hits.isEmpty()) Text("Kein Modell gefunden.")
                         }
-                        items(hits) { ModelRow(it.id, if (it.context > 0) tokens(it.context) else "", it.provider == chat.model?.provider && it.id == chat.model?.id) { pick(it) } }
+                        items(hits) { ModelRow(it.id, if (it.context > 0) tokens(it.context) else "", it.provider == current?.provider && it.id == current?.id) { pick(it) } }
                         // Für Anbieter ohne (vollständige) Liste
                         if (q.isNotEmpty() && hits.none { it.id == q }) item { ModelRow("„$q“ verwenden", "Name von Hand", false) { pick(Model(p.id, q, 0)) } }
                     }
@@ -588,6 +610,119 @@ private fun SpeechDialog(onDismiss: () -> Unit) {
         confirmButton = { TextButton(onDismiss) { Text("Fertig") } },
     )
     risky?.let { m -> Confirm("${m.title} trotzdem verwenden?", m.problem(phone, m.path(ctx).exists()).orEmpty(), { risky = null }, "Trotzdem verwenden") { select(m) } }
+}
+
+/** Stimme und Modell fürs Telefonieren. */
+@Composable
+private fun CallDialog(onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    var voice by remember { mutableStateOf(Tts.voice(ctx)) }
+    var picking by remember { mutableStateOf(false) }
+    var thinking by remember { mutableStateOf(false) }
+    val own = Agent.callModel?.takeIf { Agent.provider(it) != null }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Telefonieren") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("Der Hörer im Chat startet ein Gespräch. Wie die KI redet, stellst du unter Persönlichkeit ein.")
+                Text("Stimme", Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleSmall)
+                CallVoice.entries.forEach { v ->
+                    Row(Modifier.fillMaxWidth().selectable(v == voice, role = Role.RadioButton) { Tts.choose(ctx, v); voice = v }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(v == voice, null)
+                        Column(Modifier.padding(start = 12.dp)) {
+                            Text(v.title)
+                            Text(v.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                Text("KI-Modell", Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleSmall)
+                ModelRow("Wie im Chat", "", own == null) { Agent.chooseCallModel(ctx, null) }
+                ModelRow(own?.id ?: "Eigenes Modell wählen", if (own == null) "Ein schnelles Modell ohne langes Nachdenken verkürzt die Pausen" else "${Agent.provider(own)?.name} · Antippen zum Ändern", own != null) { picking = true }
+                Text("Denkaufwand", Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleSmall)
+                ModelRow(effortTitle(Agent.callEffort), "Weniger Nachdenken heißt kürzere Pausen · Antippen zum Ändern", false) { thinking = true }
+                if (Voice.model(ctx) != SpeechModel.PARAKEET) Text("Am schnellsten und genauesten versteht dich meist Parakeet v3 (⚙ → Spracheingabe).", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = { TextButton(onDismiss) { Text("Fertig") } },
+    )
+    if (picking) ModelDialog("Modell fürs Telefonieren", own, { picking = false }) { Agent.chooseCallModel(ctx, it) }
+    if (thinking) ChoiceDialog(
+        "Denkaufwand am Telefon", "Wie lange die KI vor einer Antwort nachdenkt. Nicht jedes Modell kann das: Meldet der Anbieter einen Fehler, wähle Automatisch oder Standard.",
+        listOf(null) + Effort.entries, Agent.callEffort, ::effortTitle, { thinking = false },
+        { if (it == null) "Wie im Chat, bei eigenem Modell Standard" else if (it == Effort.OFF) "Am schnellsten, für schwere Aufgaben weniger gründlich" else "" },
+    ) { Agent.chooseCallEffort(ctx, it) }
+}
+
+private fun effortTitle(e: Effort?) = e?.title ?: "Automatisch"
+
+/** Das laufende Telefonat, bildschirmfüllend über der App. */
+@Composable
+private fun CallScreen() {
+    val state = Call.state ?: return
+    BackHandler { Call.hangUp() }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(500) } }
+    val size by animateDpAsState(if (state == Call.State.LISTENING) 120.dp + 60.dp * Call.level else 120.dp, label = "Pegel")
+    val color = when {
+        state == Call.State.LISTENING && Call.muted -> MaterialTheme.colorScheme.outline
+        state == Call.State.SPEAKING -> MaterialTheme.colorScheme.tertiary
+        else -> MaterialTheme.colorScheme.primary
+    }
+    val hint = when (state) {
+        Call.State.LISTENING -> if (Call.muted) null else "Antippen, wenn du fertig bist"
+        Call.State.THINKING -> "Antippen zum Abbrechen"
+        Call.State.SPEAKING -> "Antippen zum Unterbrechen"
+        Call.State.LOADING -> null
+    }
+    val circle = @Composable { m: Modifier ->
+        Column(m.clickable(remember { MutableInteractionSource() }, null, enabled = hint != null, onClickLabel = hint) { Call.tap() }, Arrangement.Center, Alignment.CenterHorizontally) {
+            val seconds = if (Call.since == 0L) 0 else ((now - Call.since) / 1000).coerceAtLeast(0)
+            Text("%d:%02d".format(seconds / 60, seconds % 60), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Box(Modifier.size(180.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(size).background(color, CircleShape))
+                if (state == Call.State.THINKING || state == Call.State.LOADING) CircularProgressIndicator(Modifier.size(140.dp))
+            }
+            Text(
+                when (state) {
+                    Call.State.LOADING -> Voice.status
+                    Call.State.LISTENING -> if (Call.muted) "Stumm" else null
+                    Call.State.THINKING -> Call.doing
+                    Call.State.SPEAKING -> null
+                } ?: state.title,
+                style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis,
+            )
+            Text(hint.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+    val scroll = rememberScrollState()
+    LaunchedEffect(Call.said) { scroll.animateScrollTo(scroll.maxValue) }
+    val words = @Composable { m: Modifier ->
+        Column(m.verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (Call.heard.isNotEmpty()) Text("Du: ${Call.heard}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (Call.said.isNotBlank()) Text(remember(Call.said) { markdown("KI: ${Call.said.trim()}") })
+        }
+    }
+    val buttons = @Composable {
+        Row(Modifier.padding(top = 24.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            if (state != Call.State.LOADING) OutlinedButton({ Call.muted = !Call.muted }) { Text(if (Call.muted) "Ton an" else "Stumm") }
+            Button({ Call.hangUp() }, colors = ButtonDefaults.buttonColors(MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.onError)) { Text(if (state == Call.State.LOADING) "Abbrechen" else "Auflegen") }
+        }
+    }
+    Surface(Modifier.fillMaxSize()) {
+        val inner = Modifier.windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout)).padding(24.dp)
+        if (LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE) Row(inner, Arrangement.spacedBy(24.dp)) {
+            circle(Modifier.weight(1f).fillMaxHeight())
+            Column(Modifier.weight(1f)) {
+                words(Modifier.weight(1f).fillMaxWidth())
+                buttons()
+            }
+        } else Column(inner, horizontalAlignment = Alignment.CenterHorizontally) {
+            circle(Modifier.weight(1f).fillMaxWidth())
+            words(Modifier.fillMaxWidth().heightIn(max = 200.dp))
+            buttons()
+        }
+    }
 }
 
 /** Was die KI in jedem Chat über den Nutzer weiß; schreibt sie auch selbst (Liste "memory"). */

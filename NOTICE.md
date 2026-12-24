@@ -7,6 +7,8 @@ Die selbst geschriebenen Teile von Tellday stehen unter der [PolyForm Strict Lic
 **Nicht** darunter fallen die Teile anderer Urheber. Sie behalten ihre eigene Lizenz:
 
 - `app/src/main/cpp/transcribe.cpp/` (MIT)
+- `app/src/main/cpp/articulino.cpp/` (Apache 2.0, mit einer Änderung, siehe `VENDORED_FROM` dort; darin pocketfft, BSD 3-Clause)
+- `app/src/main/assets/voices/` (Stimmvorlagen, CC0)
 - `gradlew`, `gradlew.bat` und `gradle/wrapper/` (Apache 2.0)
 - die Bibliotheken, die der Build in die App einbindet
 

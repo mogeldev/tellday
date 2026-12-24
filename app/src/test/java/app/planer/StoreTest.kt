@@ -273,8 +273,8 @@ class StoreTest {
         assertEquals(9, TOOLS.length())
         for (i in 0 until TOOLS.length()) {
             val p = TOOLS.getJSONObject(i).getJSONObject("function").getJSONObject("parameters").getJSONObject("properties")
-            // Objekte ohne properties zeigt OpenAI dem Modell nicht
-            p.keys().forEach { k -> assertTrue(k, p.getJSONObject(k).let { it.getString("type") != "object" || it.has("properties") }) }
+            // Ohne properties zeigt OpenAI dem Modell das Objekt nicht, bei leeren lassen andere Anbieter kein einziges Feld durch
+            p.keys().forEach { k -> p.getJSONObject(k).let { if (it.getString("type") == "object") assertTrue(k, it.getJSONObject("properties").length() > 0) } }
         }
     }
 }

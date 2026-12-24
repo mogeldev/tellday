@@ -1,0 +1,366 @@
+package app.planer
+
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioTrack
+import android.os.SystemClock
+import android.widget.Toast
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.sqrt
+
+/** Stimme der KI im Telefonat. [sample] ist eine kurze Aufnahme in assets/voices, deren Klang Articulino übernimmt. Die Konstanten stehen in den Einstellungen: nicht umbenennen. */
+enum class CallVoice(val title: String, val note: String, val sample: String) {
+    FRAU("Frau", "Hell und freundlich", "hell1"),
+    MANN("Mann", "Tief und lebhaft", "butter"),
+}
+
+/** Sprachausgabe auf dem Handy mit articulino.cpp. */
+object Tts : ModelFile {
+    const val RATE = 24_000
+    override val title = "Stimme"
+    override val file = "articulino-q8_0.gguf"
+    override val url = "https://huggingface.co/eigenhand/Articulino-DE-EN-Realtime-Stream-TTS-GGUF/resolve/db0bf1bf0d61405c137a04f77b6ec813904ae722/$file"
+    override val sizeMb = 137
+    override val sha256 = "443dd67b08a6165e6e881432acae9e241e4662e8c00f464204b17260b9b2828b"
+    private var handle = 0L
+
+    private external fun nativeOpen(path: String, threads: Int): Long
+    private external fun nativeClose(handle: Long)
+    private external fun nativeVoice(handle: Long, pcm: FloatArray, rate: Int)
+    private external fun nativeSay(handle: Long, utf8: ByteArray): FloatArray
+
+    fun voice(ctx: Context): CallVoice = Agent.prefs(ctx).getString("call_voice", null).let { name -> CallVoice.entries.find { it.name == name } } ?: CallVoice.FRAU
+    fun choose(ctx: Context, v: CallVoice) = Agent.prefs(ctx).edit().putString("call_voice", v.name).apply()
+
+    @Synchronized
+    fun open(ctx: Context) {
+        Voice.loadNative(ctx)
+        // Nur die schnellen Kerne: Sobald ein Thread auf einem langsamen landet, warten alle auf ihn (gemessen: 6 statt 4 Threads auf 8 Kernen sind 50-mal langsamer)
+        if (handle == 0L) handle = nativeOpen(path(ctx).path, (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 4))
+        val wav = ByteBuffer.wrap(ctx.assets.open("voices/${voice(ctx).sample}.wav").use { it.readBytes() }).order(ByteOrder.LITTLE_ENDIAN)
+        nativeVoice(handle, FloatArray((wav.capacity() - 44) / 2) { wav.getShort(44 + 2 * it) / 32768f }, RATE) // 44 Bytes WAV-Kopf, mono, 16 Bit
+    }
+
+    @Synchronized
+    fun say(text: String): FloatArray = if (handle == 0L) FloatArray(0) else nativeSay(handle, text.toByteArray())
+
+    /** Gibt rund 200 MB Arbeitsspeicher frei. */
+    @Synchronized
+    fun close() {
+        if (handle != 0L) nativeClose(handle)
+        handle = 0L
+    }
+}
+
+/**
+ * Erkennt an der Lautstärke, wann der Nutzer zu sprechen beginnt und wann er fertig ist. Bekommt Stücke von [BLOCK] Werten.
+ * shortcut: unterscheidet nicht zwischen Stimme und anderem Lärm. Bei Musik oder Stimmen im Raum endet der Satz erst durch Antippen; dann Silero VAD einbauen
+ */
+class Endpointer {
+    private val blocks = ArrayDeque<FloatArray>()
+    private var noise = 0.01f // Grundrauschen: fällt sofort, steigt langsam (verdoppelt sich in rund 5 Sekunden)
+    private var loud = 0
+    private var quiet = 0
+    var speaking = false
+        private set
+
+    /** true: Der Satz ist zu Ende, [pcm] liefert ihn. */
+    fun add(block: FloatArray): Boolean {
+        val rms = sqrt(block.fold(0f) { sum, x -> sum + x * x } / block.size)
+        noise = if (rms < noise) (noise + rms) / 2 else noise * 1.003f
+        val on = rms > maxOf(noise * if (speaking) 2.5f else 4f, 0.004f)
+        blocks.add(block)
+        if (speaking) quiet = if (on) 0 else quiet + 1
+        else {
+            loud = if (on) loud + 1 else maxOf(0, loud - 1) // ein einzelnes Klopfen zählt nicht
+            if (loud >= START) speaking = true
+            else while (blocks.size > BEFORE) blocks.removeFirst()
+        }
+        return speaking && (quiet >= PAUSE || blocks.size >= LONGEST)
+    }
+
+    fun pcm(): FloatArray = FloatArray(blocks.size * BLOCK).also { all -> blocks.forEachIndexed { i, b -> b.copyInto(all, i * BLOCK) } }
+
+    companion object {
+        const val BLOCK = Voice.RATE / 50 // 20 ms
+        private const val START = 6 // 120 ms laut
+        private const val BEFORE = 25 // 0,5 s vor dem Beginn behalten: leise Anlaute
+        private const val PAUSE = 45 // 0,9 s Stille beenden den Satz
+        private const val LONGEST = 60 * 50 // 60 s
+    }
+}
+
+/** Was die KI mit einem Tool-Aufruf gerade tut, zum Ansagen und Anzeigen; null: nicht der Rede wert. Löschen fehlt, weil die KI dafür erst fragen muss. */
+fun step(tool: String, args: String): String? {
+    val a = runCatching { JSONObject(args) }.getOrNull() ?: JSONObject()
+    return when (tool) {
+        "web_search" -> "Ich schaue im Netz nach" + a.optString("query").trim().take(80).let { if (it.isEmpty()) "." else ": $it." }
+        "fetch_url" -> "Ich lese eine Seite dazu."
+        "create_file" -> "Ich schreibe die Datei."
+        "add_item", "update_item" -> "Ich trage das ein."
+        "list_items" -> if (a.optString("kind") == "calendar") "Ich schaue in deinen Kalender." else "Ich schaue in deine Listen."
+        else -> null
+    }
+}
+
+/** Entscheidet, was die App von sich aus sagt, wenn es still bleibt: erst den aktuellen Schritt, sonst ein Lebenszeichen in langsam wachsenden Abständen. */
+class Patience {
+    private val told = mutableSetOf<String>()
+    private var signs = 0
+
+    /** [silent]: Millisekunden seit dem letzten Ton. null: noch abwarten. */
+    fun next(silent: Long, step: String?): String? = when {
+        silent >= 2_500 && step != null && told.add(step) -> step
+        silent >= 8_000 + 2_000 * signs -> SIGNS[signs++ % SIGNS.size]
+        else -> null
+    }
+
+    companion object {
+        val SIGNS = listOf("Einen Moment, ich überlege noch.", "Ich bin noch dran.", "Das dauert noch ein bisschen.", "Ich arbeite noch daran.", "Gleich weiß ich mehr.", "Danke für deine Geduld, ich mache weiter.")
+    }
+}
+
+/**
+ * Telefonat mit der KI im offenen Chat: zuhören, erkennen, antworten lassen, vorlesen, wieder zuhören. Das Mikrofon ist aus, solange die KI spricht:
+ * Sie hörte sich sonst selbst. Alle Funktionen auf dem Main-Thread.
+ */
+object Call {
+    enum class State(val title: String) { LOADING("Bereite vor …"), LISTENING("Hört zu"), THINKING("Denkt nach …"), SPEAKING("Spricht") }
+
+    /** null: kein Telefonat. */
+    var state by mutableStateOf<State?>(null)
+        private set
+    var muted by mutableStateOf(false)
+    /** Zuletzt Gesagtes: vom Nutzer und von der KI. */
+    var heard by mutableStateOf("")
+        private set
+    var said by mutableStateOf("")
+        private set
+    /** Was die KI gerade tut, siehe [app.planer.step]. */
+    var doing by mutableStateOf<String?>(null)
+        private set
+    /** Lautstärke am Mikrofon, 0 bis 1. */
+    var level by mutableFloatStateOf(0f)
+        private set
+    /** Beginn des Gesprächs, 0: noch nicht. */
+    var since by mutableLongStateOf(0L)
+        private set
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var job: Job? = null
+    private var speech: Job? = null // laufende Antwort
+    private var chat: Chat? = null
+    @Volatile private var turn = 0 // was eine ältere Antwort noch schickt, zählt nicht mehr
+    @Volatile private var soundUntil = 0L // bis dahin ist noch etwas zu hören
+    @Volatile private var finished = false // Antippen beim Sprechen: Satz zu Ende
+
+    /** Was vor dem ersten Telefonat noch zu laden ist. */
+    fun missing(ctx: Context): List<ModelFile> = listOf(Voice.model(ctx), Tts).filterNot { it.path(ctx).exists() }
+
+    /** Modell fürs Telefonieren in [chat]; das eigene nur, solange es seine Schnittstelle noch gibt. */
+    fun model(chat: Chat): Model? = Agent.callModel?.takeIf { Agent.provider(it) != null } ?: chat.model
+
+    fun start(ctx: Context, chat: Chat) {
+        if (job?.isCompleted == false || Voice.status != null || chat.busy) return
+        val app = ctx.applicationContext
+        this.chat = chat
+        muted = false; heard = ""; said = ""; since = 0
+        state = State.LOADING
+        Voice.status = State.LOADING.title // sperrt das Diktat
+        WorkService.begin(app)
+        val audio = app.getSystemService(AudioManager::class.java)
+        // Hält Musik an. Ein echter Anruf nimmt uns den Ton weg: dann auflegen
+        val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(SOUND)
+            .setOnAudioFocusChangeListener { if (it == AudioManager.AUDIOFOCUS_LOSS || it == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) hangUp() }.build()
+        job = scope.launch {
+            try {
+                val model = Voice.model(app)
+                val loaded = withContext(Dispatchers.IO) { listOf(model, Tts).count { Voice.ensureModel(app, it, "") } }
+                if (loaded > 0) {
+                    // Der Download dauert Minuten: nicht ungefragt zuhören
+                    Toast.makeText(app, "Alles geladen. Tippe noch einmal auf den Hörer, um zu telefonieren.", Toast.LENGTH_LONG).show()
+                    return@launch
+                }
+                withContext(Dispatchers.Default) { Tts.open(app); Voice.recognize(app, model, FloatArray(0)) }
+                if (audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) throw IOException("Ein anderer Anruf läuft")
+                chat.changes.clear()
+                since = System.currentTimeMillis()
+                while (true) {
+                    val pcm = listen() ?: break
+                    state = State.THINKING
+                    var failed: Exception? = null
+                    val answering = launch {
+                        try {
+                            val text = withContext(Dispatchers.Default) { Voice.recognize(app, model, pcm) }
+                            if (text.any(Char::isLetterOrDigit)) answer(app, chat, text) // sonst war es nur ein Geräusch
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            failed = e // hier geworfen, landete es nicht im catch unten, sondern beendete die App
+                        }
+                    }
+                    speech = answering // vor dem Warten merken, damit Antippen sie findet
+                    answering.join()
+                    failed?.let { throw it }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Toast.makeText(app, "Telefonat beendet: ${e.message}", Toast.LENGTH_LONG).show()
+            } finally {
+                audio.abandonAudioFocusRequest(focus)
+                state = null
+                Voice.status = null
+                Agent.scope.launch(Dispatchers.Default) { Tts.close() }
+                WorkService.end()
+            }
+        }
+    }
+
+    /** Was die KI gerade noch erledigt, macht sie im Chat fertig. */
+    fun hangUp() {
+        if (state == null) return
+        state = null // gleich weg, auch wenn die Erkennung noch einen Moment rechnet
+        turn++
+        Voice.cancelDownload()
+        job?.cancel()
+    }
+
+    /** Antippen: Beim Zuhören ist der Satz fertig, beim Nachdenken bricht die KI ab, beim Sprechen verstummt sie. */
+    fun tap() {
+        when (state) {
+            State.LISTENING -> finished = true
+            State.THINKING -> { chat?.stop(); speech?.cancel() }
+            State.SPEAKING -> speech?.cancel()
+            else -> {}
+        }
+    }
+
+    /** Der nächste Satz des Nutzers; null, wenn er lange nichts sagt. */
+    private suspend fun listen(): FloatArray? {
+        state = State.LISTENING
+        finished = false
+        return withContext(Dispatchers.IO) {
+            var ear = Endpointer()
+            var idle = 0
+            var sound = false
+            var sentence: FloatArray? = null
+            Voice.mic(Endpointer.BLOCK) { block ->
+                val peak = block.maxOf { kotlin.math.abs(it) }
+                level = if (muted) 0f else maxOf(minOf(1f, peak * 3), level * 0.9f)
+                sound = sound || peak > 0f
+                if (muted) ear = Endpointer()
+                else if (ear.add(block) || finished && ear.speaking) sentence = ear.pcm()
+                idle = if (ear.speaking) 0 else idle + 1
+                // Mikrofonsperre: Android liefert lauter Nullen statt eines Fehlers
+                if (!sound && !muted && idle > 3 * SECOND) throw IOException("Mikrofon ist gesperrt oder wird von einer anderen App benutzt")
+                isActive && sentence == null && idle < if (muted) 5 * 60 * SECOND else 60 * SECOND
+            }
+            level = 0f
+            sentence
+        }
+    }
+
+    /** Schickt [text] an die KI und liest die Antwort satzweise vor, sobald der erste Satz da ist. */
+    private suspend fun answer(app: Context, chat: Chat, text: String) {
+        while (chat.busy) { chat.stop(); delay(20) } // eine abgewürgte Antwort schreibt noch
+        val mine = ++turn
+        heard = text
+        said = ""
+        val sentences = Sentences()
+        val queue = Channel<String>(Channel.UNLIMITED)
+        doing = null
+        soundUntil = now()
+        val reply = chat.send(app, text, live = Live(model(chat), Agent.callEffort, { tool, args -> if (turn == mine) step(tool, args)?.let { doing = it } }) { piece ->
+            if (turn == mine) said += piece
+            sentences.add(piece).forEach { queue.trySend(it) }
+        })
+        reply.invokeOnCompletion {
+            // Der Grund steht im Bild und im Chat
+            chat.error?.let { e -> if (turn == mine) said = (said.trim() + "\n" + e).trim(); queue.trySend("Das hat leider nicht geklappt.") }
+            queue.close()
+        }
+        coroutineScope {
+            val company = launch {
+                val patience = Patience()
+                while (!reply.isCompleted) {
+                    val silent = now() - soundUntil
+                    state = if (silent < 0) State.SPEAKING else State.THINKING
+                    patience.next(silent, doing)?.let { queue.trySend(it); soundUntil = now() }
+                    delay(200)
+                }
+            }
+            speak(queue)
+            company.cancel()
+        }
+    }
+
+    private fun now() = SystemClock.elapsedRealtime()
+
+    /** Rechnet einen Satz voraus, während der vorige läuft. */
+    private suspend fun speak(sentences: Channel<String>) = withContext(Dispatchers.IO) {
+        val sounds = Channel<FloatArray>(1)
+        launch(Dispatchers.Default) {
+            for (s in sentences) speakable(s).takeIf { it.any(Char::isLetter) }?.let {
+                sounds.send(Tts.say(it))
+                ensureActive() // nach dem Unterbrechen nicht noch den Rest ausrechnen
+            }
+            sounds.close()
+        }
+        val size = maxOf(AudioTrack.getMinBufferSize(Tts.RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT), Tts.RATE * 4 / 5) // 0,2 s
+        val track = AudioTrack.Builder().setAudioAttributes(SOUND).setBufferSizeInBytes(size)
+            .setAudioFormat(AudioFormat.Builder().setSampleRate(Tts.RATE).setEncoding(AudioFormat.ENCODING_PCM_FLOAT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build()).build()
+        try {
+            var written = 0
+            // In kleinen Stücken, damit Antippen sofort wirkt
+            suspend fun play(pcm: FloatArray) {
+                for (i in pcm.indices step STEP) {
+                    if (!isActive) return
+                    track.write(pcm, i, minOf(STEP, pcm.size - i), AudioTrack.WRITE_BLOCKING)
+                }
+            }
+            for (pcm in sounds) {
+                if (written == 0) track.play()
+                soundUntil = maxOf(now(), soundUntil) + pcm.size * 1000L / Tts.RATE
+                this@Call.state = State.SPEAKING
+                play(pcm)
+                written += pcm.size
+            }
+            if (written > 0) {
+                play(FloatArray(size / 4 + STEP)) // Stille schiebt den Rest aus dem Puffer
+                var left = 100 // höchstens 2 s, falls das Gerät seinen Stand nicht meldet
+                while (track.playbackHeadPosition < written && left-- > 0) delay(20)
+                delay(150) // bis der Lautsprecher still ist: Das Mikrofon hörte sonst noch das Ende
+            }
+        } finally {
+            track.pause() // verstummt sofort, stop() spielte den Puffer noch zu Ende
+            track.release()
+        }
+    }
+
+    private const val SECOND = Voice.RATE / Endpointer.BLOCK
+    private const val STEP = Tts.RATE / 20 // 50 ms
+    private val SOUND = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
+}
