@@ -39,7 +39,7 @@ class Change(val kind: String, val id: Int, val before: String?, val after: Stri
  * UI und KI-Agent arbeiten auf denselben Funktionen.
  */
 object Store {
-    val KINDS = listOf("lists", "shopping", "plans", "fitness", "calendar", "tasks", "notes", "recipes", "memory")
+    val KINDS = listOf("lists", "shopping", "plans", "fitness", "calendar", "tasks", "notes", "recipes", "food", "weight", "goals", "memory")
     /** So stehen die Tage in der Datenbank, in jeder Sprache. Zum Anzeigen: [dayName]. */
     val DAYS = listOf("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")
     /** Vorschläge in der Sprache der App. Gespeichert wird der Name selbst: Vorhandene Einträge behalten ihn beim Wechsel. */
@@ -63,6 +63,9 @@ object Store {
         "tasks" to listOf("title"),
         "notes" to emptyList(), // Titel oder Text, siehe validate
         "recipes" to listOf("title"),
+        "food" to listOf("name", "date", "kcal"), // Ernährungstagebuch, Nährwerte für die gegessene Menge
+        "weight" to listOf("date", "weight"), // Körpergewicht, eines je Tag
+        "goals" to emptyList(), // Tagesziele und Zielgewicht, höchstens ein Eintrag
         "memory" to listOf("text"), // was die KI in jedem Chat wissen soll
     )
 
@@ -116,6 +119,9 @@ object Store {
     fun add(kind: String, item: JSONObject): JSONObject {
         checkKind(kind)
         item.keys().asSequence().filter { item.isNull(it) || it == "id" }.toList().forEach { item.remove(it) }
+        // Davon gibt es nur eines (am Tag): Ein zweites ersetzt das erste
+        val same = when (kind) { "weight" -> list(kind).find { it.getString("date") == item.optString("date") }; "goals" -> list(kind).firstOrNull(); else -> null }
+        if (same != null) return update(kind, same.getInt("id"), item)!!
         if (kind == "recipes") normalizeRecipe(item)
         validate(kind, item)
         complete(kind, item)
@@ -272,6 +278,7 @@ object Store {
     private fun complete(kind: String, item: JSONObject) {
         if (kind == "notes") item.put("edited", LocalDateTime.now().withNano(0).toString())
         if (kind == "tasks") completeTask(item)
+        if (kind == "food" && !item.has("meal")) item.put("meal", Meal.SNACK.key)
         val g = GROUPS[kind] ?: return
         if (item.has(g.key)) return
         val groups = list(g.kind)
@@ -327,9 +334,23 @@ object Store {
         if (kind == "recipes" && item.has("ingredients")) require((item.get("ingredients") as? JSONArray)?.let { a -> (0 until a.length()).all { a.optJSONObject(it)?.optString("name")?.isNotBlank() == true } } == true) {
             tr("ingredients muss eine Liste aus {name, qty} sein", "ingredients must be a list of {name, qty}")
         }
+        if ((kind == "food" || kind == "weight") && (sent.has("date") || sent.length() == 0 || sent === item)) {
+            require(isDate(item.get("date"))) { tr("date muss das Format yyyy-MM-dd haben", "date must have the format yyyy-MM-dd") }
+            if (kind == "weight") require(list(kind).none { it.getString("date") == item.getString("date") && it.opt("id") != item.opt("id") }) { tr("Für diesen Tag gibt es schon ein Gewicht", "There is already a weight for this day") }
+        }
+        if (kind == "food") {
+            if (item.has("meal")) requireNotNull(Meal.of(item)) { tr("meal muss einer von ${Meal.entries.map { it.key }} sein", "meal must be one of ${Meal.entries.map { it.key }}") }
+            if (item.has("unit")) require(item.get("unit") in listOf("g", "ml")) { tr("unit muss g oder ml sein", "unit must be g or ml") }
+        }
+        if (kind == "goals") require((NUTRIENTS + "weight").any(item::has)) { tr("Mindestens eines der Felder ${NUTRIENTS + "weight"} fehlt", "At least one of the fields ${NUTRIENTS + "weight"} is missing") }
         // Text wie "8-12" zeigt die Oberfläche sonst als 0 an
-        val numbers = listOf("remind_min") + when (kind) { "fitness" -> listOf("sets", "reps", "weight"); "recipes" -> listOf("servings", "minutes"); else -> emptyList() }
+        val numbers = listOf("remind_min") + when (kind) { "fitness" -> listOf("sets", "reps", "weight"); "recipes" -> listOf("servings", "minutes"); "food" -> NUTRIENTS + "amount"; "goals" -> NUTRIENTS + "weight"; "weight" -> listOf("weight"); else -> emptyList() }
         numbers.forEach { if (item.has(it) && (it == "remind_min" || sent.has(it))) require(item.opt(it) is Number && item.getLong(it) in Int.MIN_VALUE..Int.MAX_VALUE) { tr("$it muss eine Zahl sein", "$it must be a number") } }
+        // Auch aus einem Backup: Mit einem Gewicht von 0 oder einer Billion kcal ließe sich nichts mehr zeichnen
+        if (kind in listOf("food", "weight", "goals")) (NUTRIENTS + "amount" + "weight").filter(item::has).forEach {
+            val v = item.optDouble(it)
+            require(if (it == "weight") v in 1.0..1_000.0 else v in 0.0..100_000.0) { tr("$it hat keinen möglichen Wert", "$it does not have a possible value") }
+        }
         if (kind == "fitness") require(item.getString("day") in DAYS) { tr("day muss einer von $DAYS sein", "day must be one of $DAYS") }
         val g = GROUPS[kind] ?: return
         if (item.has(g.key)) require(list(g.kind).any { it.get("id") == item.get(g.key) }) { tr("${g.key} muss die id eines Eintrags aus '${g.kind}' sein", "${g.key} must be the id of an entry from '${g.kind}'") }

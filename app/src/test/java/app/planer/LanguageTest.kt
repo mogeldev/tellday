@@ -186,6 +186,8 @@ class LanguageTest {
         Store.add("recipes", JSONObject("""{"title":"Pancakes","servings":2,"minutes":20,"ingredients":[{"name":"flour","qty":"200 g"},{"name":"salt"}],"steps":"Mix and fry.","source":"https://www.food.example/x"}"""))
         Store.add("notes", JSONObject().put("title", "Car").put("text", "Tyres"))
         Store.add("memory", JSONObject().put("text", "I eat everything"))
+        Store.add("food", JSONObject("""{"name":"Muesli","date":"$today","meal":"breakfast","amount":50,"kcal":180,"protein":6,"carbs":30,"fat":4}"""))
+        for (d in listOf(0L, 9L)) Store.add("weight", JSONObject().put("date", "${today.minusDays(d)}").put("weight", 80 + d))
         Agent.saveProviders(app, listOf(Provider("p", "Mine", "http://127.0.0.1:1", "")))
 
         // Bilder nur, wenn die Uhr weiterläuft: Offene Menüs fragen in jedem Bild ihre Lage ab, idle käme sonst nie zum Ende
@@ -218,6 +220,10 @@ class LanguageTest {
         assertEquals(listOf("flour" to "300 g", "salt" to ""), Store.list("shopping").filter { it.getString("name") != "Milk" }.map { it.getString("name") to it.optString("qty") })
         tap("Settings"); tap("Calls"); tap("Android"); tap("Done")
         tap("Fitness"); tap("Add exercise on Monday"); tap("Choose exercise"); tap("Deadlift"); tap("Cancel")
+        tap("Nutrition"); tap("Muesli"); tap("Dinner"); tap("Cancel"); tap("Tap to set daily goals"); tap("Cancel"); tap("Previous day"); tap("Next day")
+        tap("Breakfast: add food"); tap("Muesli"); tap("100 g"); tap("Cancel"); tap("Enter by hand"); tap("Cancel"); tap("Back")
+        tap("Weight"); tap("Year"); tap("Add weight"); tap("Date"); tap("Cancel"); tap("Cancel"); tap("Set target weight"); tap("Cancel")
+        tap("Workout")
         tap("Calendar"); tap("Add event"); tap("Cancel"); tap("Delete"); tap("Only this one")
         tap("Notes"); tap("Tyres"); tap("Delete"); tap("Cancel"); tap("Done")
         assertTrue("$seen", seen.containsAll(listOf("Mon", "Overdue")) && seen.size > 150)

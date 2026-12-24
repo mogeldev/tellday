@@ -13,6 +13,7 @@ Tellday enthält oder nutzt die folgenden Teile anderer Urheber. Für sie gilt j
 | Stimme „Mann“: „Butter“, [Unmute Voice Donation Project](https://huggingface.co/kyutai/tts-voices) | CC0 1.0 | `app/src/main/assets/voices/butter.wav`, in der App |
 | Jetpack Compose und weitere AndroidX-Bibliotheken | Apache 2.0 | in der App |
 | Kotlin-Standardbibliothek, kotlinx.coroutines, JetBrains-Annotationen | Apache 2.0 | in der App |
+| ZXing („Zebra Crossing“) und [ZXing Android Embedded](https://github.com/journeyapps/zxing-android-embedded), Strichcode-Scanner | Apache 2.0 | in der App |
 | Guava (ListenableFuture) | Apache 2.0 | in der App |
 | libc++ (LLVM, aus dem Android NDK) | Apache 2.0 mit LLVM-Ausnahme | in der App |
 | Gradle Wrapper | Apache 2.0 | `gradlew`, `gradlew.bat`, `gradle/wrapper/` |
@@ -26,6 +27,8 @@ Die Sprachmodelle sind nicht enthalten. Die App lädt sie auf Wunsch von Hugging
 | Articulino-DE-EN-Realtime-Stream-TTS (Stimme) | eigenhand | Apache 2.0, Hinweise [unten](#articulino-stimm-modell) |
 
 Whisper und Parakeet wurden von handy-computer in das GGUF-Format umgewandelt und verkleinert (quantisiert).
+
+Produktdaten im Ernährungstagebuch stammen von [Open Food Facts](https://openfoodfacts.org), © Mitwirkende bei Open Food Facts, [Open Database License (ODbL)](https://opendatacommons.org/licenses/odbl/1-0/), Inhalte unter der [Database Contents License](https://opendatacommons.org/licenses/dbcl/1-0/). Die App fragt sie einzeln ab, enthalten sind sie nicht.
 
 ## transcribe.cpp (MIT)
 

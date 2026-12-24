@@ -344,7 +344,7 @@ class StoreTest {
 
     @Test
     fun toolDefinitionsAreValidJson() {
-        assertEquals(9, TOOLS.length())
+        assertEquals(10, TOOLS.length())
         for (i in 0 until TOOLS.length()) {
             val p = TOOLS.getJSONObject(i).getJSONObject("function").getJSONObject("parameters").getJSONObject("properties")
             // Ohne properties zeigt OpenAI dem Modell das Objekt nicht, bei leeren lassen andere Anbieter kein einziges Feld durch

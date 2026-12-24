@@ -57,7 +57,7 @@ Deine Einträge bleiben, wie sie sind, auch Übungen wie „Kniebeuge“ und sch
 
 ## Heute
 
-Die Startseite zeigt deinen Tag: Termine, Aufgaben, das Training aus dem gewählten Plan und wie viel noch einzukaufen ist. Training und Einkaufslisten öffnen sich beim Antippen.
+Die Startseite zeigt deinen Tag: Termine, Aufgaben, das Training aus dem gewählten Plan, deine Kalorien und wie viel noch einzukaufen ist. Training, Ernährung und Einkaufslisten öffnen sich beim Antippen.
 
 **Aufgaben**
 
@@ -286,6 +286,10 @@ Du kannst mehrere Einkaufslisten anlegen, z. B. Supermarkt und Baumarkt.
 
 ## Fitness
 
+Oben wechselst du zwischen **Training**, **Ernährung** und **Gewicht**.
+
+### Training
+
 Du kannst mehrere Trainingspläne anlegen. Jeder Plan hat eine Woche von Montag bis Sonntag. Tage ohne Übungen zeigen „Ruhetag“.
 
 - **Neuer Plan:** **+** oben rechts, Namen eingeben.
@@ -303,6 +307,28 @@ Du kannst mehrere Trainingspläne anlegen. Jeder Plan hat eine Woche von Montag 
 **Übungskatalog:** Kniebeuge, Kreuzheben, Bankdrücken, Schulterdrücken, Klimmzüge, Rudern (Langhantel), Liegestütze, Dips, Ausfallschritte, Beinpresse, Bizepscurls, Trizepsdrücken, Plank, Crunches, Burpees, Seilspringen, Laufen, Radfahren, Rudergerät, Dehnen.
 
 Der Agent kann auch Übungen außerhalb des Katalogs eintragen (z. B. „Hip Thrust“). Sie werden normal angezeigt. Beim Bearbeiten in der Oberfläche bleibt der Name erhalten, solange man keine andere Übung wählt.
+
+### Ernährung
+
+Ein Tagebuch mit Frühstück, Mittagessen, Abendessen und Snacks. Oben steht, was der Tag bisher gebracht hat: Kalorien, Eiweiß, Kohlenhydrate und Fett. Mit den Pfeilen wechselst du den Tag, ein Tipp auf das Datum führt zurück zu heute.
+
+- **Essen eintragen:** **+** bei der Mahlzeit. Dann
+  - **suchen:** Name oder Marke eintippen, z. B. „Skyr Milbona“, und auf die Lupe tippen. Die Produkte kommen aus [Open Food Facts](https://de.openfoodfacts.org/),
+  - **Strichcode scannen:** Symbol rechts neben der Suche. Beim ersten Mal fragt Android nach der Kamera. Erkannt wird der Code auf dem Handy,
+  - **zuletzt Gegessenes** aus der Liste nehmen, das geht auch ohne Internet, oder
+  - **von Hand eintragen.** Pflicht sind nur Name und kcal.
+- **Menge:** Sie steht anfangs auf der Portion von der Packung oder auf 100 g. Änderst du sie, rechnet die App Kalorien und Makros um. Was du selbst eingetippt hast, bleibt stehen.
+- **Tagesziele:** Die Übersicht oben antippen. Alle Felder sind freiwillig. Sind alle drei Makros ausgefüllt, steht darunter, wie viele kcal sie ergeben.
+- **Ändern:** Eintrag antippen. **Löschen:** Mülleimer.
+- **Per Chat oder Telefon:** „Ich hatte zwei Eier und ein Brötchen mit Butter“ oder ein Foto vom Teller. Gekaufte Produkte schlägt die KI nach, alles andere schätzt sie.
+
+Die Werte in Open Food Facts tragen Freiwillige ein. Vergleiche sie im Zweifel mit der Packung. An Open Food Facts gehen nur dein Suchtext oder der Strichcode, nicht dein Tagebuch.
+
+### Gewicht
+
+- **Eintragen:** **+** oben rechts, auch für einen früheren Tag. Je Tag gibt es ein Gewicht, ein zweites ersetzt das erste.
+- **Verlauf:** Das Diagramm zeigt einen Monat, drei Monate, ein Jahr oder alles. Antippen oder waagrecht wischen zeigt den Wert eines Tages. Darüber steht, was sich in den letzten 30 Tagen geändert hat.
+- **Zielgewicht:** Zeile unter dem aktuellen Gewicht antippen. Liegt das Ziel in der Nähe, steht es als gestrichelte Linie im Diagramm.
 
 ---
 

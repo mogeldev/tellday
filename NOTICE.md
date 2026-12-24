@@ -12,4 +12,6 @@ Die selbst geschriebenen Teile von Tellday stehen unter der [PolyForm Strict Lic
 - `gradlew`, `gradlew.bat` und `gradle/wrapper/` (Apache 2.0)
 - die Bibliotheken, die der Build in die App einbindet
 
+Produktdaten für das Ernährungstagebuch holt die App bei Bedarf von [Open Food Facts](https://openfoodfacts.org) (Open Database License). Sie sind nicht enthalten.
+
 Alle Lizenztexte dazu: [THIRD-PARTY-NOTICES.md](app/src/main/assets/THIRD-PARTY-NOTICES.md), auch in der App-Datei enthalten.

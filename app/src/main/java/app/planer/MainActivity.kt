@@ -144,17 +144,17 @@ class MainActivity : ComponentActivity() {
 
 /** Liest eine Liste und abonniert Änderungen (UI oder Agent). */
 @Composable
-private fun watch(kind: String): List<JSONObject> {
+internal fun watch(kind: String): List<JSONObject> {
     val v = Store.version.intValue
     return remember(kind, v) { Store.list(kind) }
 }
 
 /** Offener Dialog samt Eintrag; so überlebt er, dass Android die App im Hintergrund beendet. */
-private val ITEM = Saver<JSONObject?, String>({ it?.toString() }, { JSONObject(it) })
+internal val ITEM = Saver<JSONObject?, String>({ it?.toString() }, { JSONObject(it) })
 
 /** Eingabe-Dialog. Ein Tipp daneben darf getippten Text nicht verwerfen. */
 @Composable
-private fun EditDialog(title: String, valid: Boolean, onDismiss: () -> Unit, onSave: () -> Unit, fields: @Composable ColumnScope.() -> Unit) = AlertDialog(
+internal fun EditDialog(title: String, valid: Boolean, onDismiss: () -> Unit, onSave: () -> Unit, fields: @Composable ColumnScope.() -> Unit) = AlertDialog(
     onDismissRequest = onDismiss,
     title = { Text(title) },
     text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp), content = fields) },
@@ -247,7 +247,7 @@ fun App() {
 }
 
 @Composable
-private fun Header(title: String, actions: @Composable RowScope.() -> Unit = {}) {
+internal fun Header(title: String, actions: @Composable RowScope.() -> Unit = {}) {
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
         actions()
@@ -256,7 +256,7 @@ private fun Header(title: String, actions: @Composable RowScope.() -> Unit = {})
 
 /** ⚙ oben rechts auf jedem Tab: was für die ganze App gilt. */
 @Composable
-private fun SettingsMenu(onProvidersClosed: () -> Unit = {}) {
+internal fun SettingsMenu(onProvidersClosed: () -> Unit = {}) {
     val ctx = LocalContext.current
     var open by remember { mutableStateOf(false) }
     var providers by remember { mutableStateOf(false) }
@@ -294,7 +294,7 @@ private fun SettingsMenu(onProvidersClosed: () -> Unit = {}) {
 }
 
 @Composable
-private fun DeleteButton(kind: String, id: Int) =
+internal fun DeleteButton(kind: String, id: Int) =
     IconButton({ delete(tr("Gelöscht", "Deleted")) { Store.remove(kind, id) } }) { Icon(Icons.Default.Delete, tr("Löschen", "Delete")) }
 
 /** Zuletzt in der Oberfläche Gelöschtes oder Geändertes, das die Snackbar gerade zum Zurückholen anbietet. */
@@ -833,7 +833,7 @@ private fun BackupDialog(onDismiss: () -> Unit) {
     found?.let { b ->
         val entries = b.items.length().let { if (it == 1) tr("einem Eintrag", "one entry") else tr("$it Einträgen", "$it entries") }
         val chats = b.chats.size.let { if (it == 1) tr("einem Chat", "one chat") else tr("$it Chats", "$it chats") }
-        Confirm(tr("Backup einlesen?", "Restore backup?"), tr("Backup vom ${b.created.format(DAY)}, ${b.created.format(CLOCK)}, mit $entries und $chats. Es ersetzt alle Listen, Termine, Aufgaben, Pläne, Rezepte, Notizen und das Gedächtnis in der App. Chats kommen dazu.", "Backup from ${b.created.format(DAY)}, ${b.created.format(CLOCK)}, with $entries and $chats. It replaces all lists, events, tasks, plans, recipes, notes and the memory in the app. Chats are added."), { found = null }, tr("Ersetzen", "Replace")) {
+        Confirm(tr("Backup einlesen?", "Restore backup?"), tr("Backup vom ${b.created.format(DAY)}, ${b.created.format(CLOCK)}, mit $entries und $chats. Es ersetzt alle Listen, Termine, Aufgaben, Pläne, Rezepte, Notizen, Ernährung, Gewicht und das Gedächtnis in der App. Chats kommen dazu.", "Backup from ${b.created.format(DAY)}, ${b.created.format(CLOCK)}, with $entries and $chats. It replaces all lists, events, tasks, plans, recipes, notes, food, weight and the memory in the app. Chats are added."), { found = null }, tr("Ersetzen", "Replace")) {
             try {
                 var skipped = 0
                 delete(tr("Backup eingelesen", "Backup restored")) { skipped = Backup.restore(ctx, b) }
@@ -1203,9 +1203,20 @@ private fun RecipeEditor(recipe: JSONObject, onClose: () -> Unit, onSaved: (Int)
 
 // ---------- Fitness ----------
 
+/** Offene Seite im Fitness-Tab: Training, Ernährung oder Gewicht. Der Heute-Tab springt gleich zur richtigen. */
+private var fitnessPage by mutableIntStateOf(0)
+
+@Composable
+private fun FitnessTab() = Column {
+    TabRow(fitnessPage, containerColor = Color.Transparent) {
+        listOf(tr("Training", "Workout"), tr("Ernährung", "Nutrition"), tr("Gewicht", "Weight")).forEachIndexed { i, title -> Tab(i == fitnessPage, { fitnessPage = i }, text = { Text(title, maxLines = 1) }) }
+    }
+    when (fitnessPage) { 0 -> WorkoutPage(); 1 -> NutritionPage(); else -> WeightPage() }
+}
+
 /** Mehrere Trainingspläne, jeder mit Montag bis Sonntag. */
 @Composable
-private fun FitnessTab() {
+private fun WorkoutPage() {
     var editing by remember { mutableStateOf<JSONObject?>(null) }
     GroupTab(
         tr("Trainingspläne", "Workout plans"), tr("Plan", "plan"), "plans", "fitness", "plan", tr("Neuer Trainingsplan", "New workout plan"), tr("Noch kein Trainingsplan.", "No workout plan yet."),
@@ -1257,7 +1268,7 @@ private fun intText(e: JSONObject, key: String) = (e.opt(key) as? Number)?.toInt
 private fun kgText(kg: Double): String = NumberFormat.getInstance(Language.current.locale).apply { isGroupingUsed = false }.format(kg)
 
 /** Neues Element anlegen oder bestehendes (hat id) ändern; JSONObject.NULL entfernt ein Feld. */
-private fun upsert(kind: String, item: JSONObject, fields: JSONObject): JSONObject {
+internal fun upsert(kind: String, item: JSONObject, fields: JSONObject): JSONObject {
     val id = item.optInt("id")
     // Nur schreiben, was der Nutzer geändert hat: Der Agent kann den Eintrag bearbeitet haben, während der Dialog offen war
     val changed = JSONObject(fields.toString()).apply { fields.keys().forEach { if (fields.get(it).toString() == (item.opt(it) ?: JSONObject.NULL).toString()) remove(it) } }
@@ -1332,6 +1343,8 @@ private fun TodayTab(open: (Int) -> Unit) {
         val plan = selectedGroup(ctx, "plans", "plan")?.getInt("id")
         all.filter { it.optInt("plan") == plan && it.getString("day") == Store.DAYS[today.dayOfWeek.value - 1] }
     }
+    val food = onDay(watch("food"), today)
+    val aim = watch("goals").firstOrNull()?.optDouble("kcal")?.takeIf { it > 0 }
 
     Column {
         Header(today.format(dateFormat("EEEE, d. MMMM", "EEEE, d MMMM"))) {
@@ -1360,7 +1373,15 @@ private fun TodayTab(open: (Int) -> Unit) {
             }
             if (exercises.isNotEmpty()) {
                 item { Section(tr("Training", "Workout")) }
-                item { LinkRow(if (exercises.size == 1) tr("Eine Übung", "One exercise") else tr("${exercises.size} Übungen", "${exercises.size} exercises"), exercises.joinToString { it.getString("exercise") }) { open(4) } }
+                item { LinkRow(if (exercises.size == 1) tr("Eine Übung", "One exercise") else tr("${exercises.size} Übungen", "${exercises.size} exercises"), exercises.joinToString { it.getString("exercise") }) { fitnessPage = 0; open(4) } }
+            }
+            if (food.isNotEmpty() || aim != null) {
+                item { Section(tr("Ernährung", "Nutrition")) }
+                item {
+                    val sum = totals(food)
+                    val kcal = sum.getValue("kcal")
+                    LinkRow(num(kcal) + if (aim == null) " kcal" else tr(" von ${num(aim)} kcal, ", " of ${num(aim)} kcal, ") + left(aim - kcal, "kcal"), macros(JSONObject(sum))) { fitnessPage = 1; open(4) }
+                }
             }
             if (shopping.isNotEmpty()) {
                 item { Section(tr("Einkauf", "Shopping")) }
@@ -1378,11 +1399,11 @@ private fun TodayTab(open: (Int) -> Unit) {
 }
 
 @Composable
-private fun Section(title: String) =
+internal fun Section(title: String) =
     Text(title, Modifier.padding(start = 16.dp, top = 16.dp, bottom = 2.dp), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
 
 @Composable
-private fun Hint(text: String) = Text(text, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+internal fun Hint(text: String) = Text(text, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 @Composable
 private fun LinkRow(title: String, detail: String, onClick: () -> Unit) = ListItem(
@@ -1545,7 +1566,7 @@ private fun EventRow(at: LocalDateTime, e: JSONObject, onEdit: () -> Unit) {
 }
 
 private val CLOCK = DateTimeFormatter.ofPattern("HH:mm")
-private val DAY get() = dateFormat("EE, d. MMM yyyy", "EE, d MMM yyyy")
+internal val DAY get() = dateFormat("EE, d. MMM yyyy", "EE, d MMM yyyy")
 
 /** Feld, das beim Antippen eine Auswahl öffnet. [onClear] null: Wert ist Pflicht. */
 @Composable
@@ -1561,7 +1582,7 @@ private fun PickField(label: String, value: String?, onClear: (() -> Unit)?, mod
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DateField(label: String, date: LocalDate?, modifier: Modifier = Modifier, onClear: (() -> Unit)? = null, suggested: LocalDate? = null, onPick: (LocalDate) -> Unit) {
+internal fun DateField(label: String, date: LocalDate?, modifier: Modifier = Modifier, onClear: (() -> Unit)? = null, suggested: LocalDate? = null, onPick: (LocalDate) -> Unit) {
     var open by remember { mutableStateOf(false) }
     PickField(label, date?.format(DAY), onClear, modifier) { open = true }
     if (!open) return

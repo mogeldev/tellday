@@ -167,6 +167,7 @@ fun step(tool: String, args: String): String? {
     return when (tool) {
         "web_search" -> tr("Ich schaue im Netz nach", "I'm searching the web") + a.optString("query").trim().take(80).let { if (it.isEmpty()) "." else ": $it." }
         "fetch_url" -> tr("Ich lese eine Seite dazu.", "I'm reading a page about it.")
+        "search_food" -> tr("Ich schaue die Nährwerte nach.", "I'm looking up the nutrition values.")
         "create_file" -> tr("Ich schreibe die Datei.", "I'm writing the file.")
         "add_item", "update_item" -> tr("Ich trage das ein.", "I'm adding that now.")
         "list_items" -> if (a.optString("kind") == "calendar") tr("Ich schaue in deinen Kalender.", "I'm checking your calendar.") else tr("Ich schaue in deine Listen.", "I'm checking your lists.")

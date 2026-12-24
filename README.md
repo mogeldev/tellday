@@ -30,6 +30,7 @@ Du tippst, diktierst oder rufst einfach an, Tellday kümmert sich um Termine, Au
 - 🎭 **Persönlichkeit:** vom sachlichen Assistenten bis zum guten Freund oder zur Trainerin
 - 📅 **Kalender und Aufgaben:** Wiederholungen und pünktliche Erinnerungen, direkt in der Benachrichtigung abhaken oder verschieben
 - 🍲 **Rezepte:** Portionen umrechnen und die Zutaten mit einem Tipp auf die Einkaufsliste setzen, von Hand angelegt oder von der KI gesucht
+- 🥗 **Ernährung und Gewicht:** Kalorien, Eiweiß, Kohlenhydrate und Fett je Tag, Suche und Strichcode-Scanner mit [Open Food Facts](https://de.openfoodfacts.org/), Gewichtsverlauf mit Ziel
 - 🛒 **Einkaufslisten**, 🏋️ **Trainingspläne** und 📝 **Notizen:** so viele du willst
 - ↩️ **Rückgängig:** nach dem Löschen und für alles, was die KI geändert hat
 - 🌍 **Deutsch oder Englisch:** Oberfläche, KI, Diktat und Stimme wechseln zusammen

@@ -60,6 +60,7 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-core")
     implementation("androidx.activity:activity-compose:1.9.3")
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0") // Strichcodes lesen, auf dem Handy und ohne Google-Dienste
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1") // echtes SQLite und org.json im JVM-Test
 }

@@ -27,7 +27,7 @@ Technische Dokumentation für Entwickler: Aufbau des Codes, Datenfluss, Datenhal
 ## Grundsätze
 
 - **Ein Weg für alle Änderungen.** UI und KI-Agent rufen dieselben Funktionen in `Store` auf. Was in der Oberfläche geht, geht auch per Chat und umgekehrt. Validierung und Erinnerungsplanung greifen so immer.
-- **Plattform statt Bibliotheken.** Netzwerk (`HttpURLConnection`), JSON (`org.json`), Datenbank (`SQLiteDatabase`), PDF (`PdfDocument`), Alarme (`AlarmManager`), Downloads (`MediaStore`) und Audio (`AudioRecord`) sind Android-Bordmittel. Dazu kommen nur Compose/Material 3, `activity-compose` und für Spracheingabe und Stimme die nativen Engines transcribe.cpp und articulino.cpp.
+- **Plattform statt Bibliotheken.** Netzwerk (`HttpURLConnection`), JSON (`org.json`), Datenbank (`SQLiteDatabase`), PDF (`PdfDocument`), Alarme (`AlarmManager`), Downloads (`MediaStore`) und Audio (`AudioRecord`) sind Android-Bordmittel. Dazu kommen nur Compose/Material 3, `activity-compose` und für Spracheingabe und Stimme die nativen Engines transcribe.cpp und articulino.cpp sowie ZXing zum Lesen von Strichcodes.
 - **Wenig Schichten.** Kein ViewModel, kein DI, kein Repository-Interface. Zustand liegt in zwei Singletons (`Store`, `Agent`), die Compose direkt beobachtet.
 
 ---
@@ -45,6 +45,8 @@ Technische Dokumentation für Entwickler: Aufbau des Codes, Datenfluss, Datenhal
 | [`TodayWidget.kt`](../app/src/main/java/app/planer/TodayWidget.kt) | Widget für den Startbildschirm |
 | [`Markdown.kt`](../app/src/main/java/app/planer/Markdown.kt) | Markdown → `AnnotatedString` für Chat-Antworten |
 | [`Recipes.kt`](../app/src/main/java/app/planer/Recipes.kt) | Rezepte: Mengen umrechnen (`scaled`), auf die Einkaufsliste setzen (`shop`), Zutaten in Form bringen |
+| [`Nutrition.kt`](../app/src/main/java/app/planer/Nutrition.kt) | Ernährungstagebuch: Mahlzeiten, Summen, Suche in Open Food Facts (`FoodFacts`) |
+| [`NutritionScreen.kt`](../app/src/main/java/app/planer/NutritionScreen.kt) | Oberfläche für Ernährung und Gewicht samt Diagramm |
 | [`AndroidTts.kt`](../app/src/main/java/app/planer/AndroidTts.kt) | Sprachausgabe von Android als Alternative: Stimme aussuchen, Ton umrechnen |
 | [`Voice.kt`](../app/src/main/java/app/planer/Voice.kt) | Spracheingabe: Modell-Download mit SHA-256-Prüfung, Aufnahme (`AudioRecord`), Aufruf der nativen Erkennung |
 | [`Call.kt`](../app/src/main/java/app/planer/Call.kt) | Telefonat: Ablauf (`Call`), Satzende am Mikrofon (`Endpointer`), Sprachausgabe (`Tts`), Stimmen (`CallVoice`) |
@@ -132,6 +134,9 @@ Gespeichert wird höchstens, was Android wieder lesen kann (600.000 Zeichen je E
 | calendar | `title`, `start` | `start` per `LocalDateTime.parse` lesbar (`yyyy-MM-ddTHH:mm[:ss]`); `remind_min` nur als Zahl; `repeat` aus `Repeat`, `until` und `skip` als Datum, mindestens ein Termin bleibt übrig |
 | tasks | `title` | `due` als Datum, `remind_at` als Datum mit Uhrzeit; `repeat` aus `Repeat` und nur mit `due` oder `remind_at` |
 | recipes | `title` | `ingredients` als Liste aus `{name, qty}` mit Namen (`normalizeRecipe` hilft vorher nach); `servings`, `minutes` nur als Zahl |
+| food | `name`, `date`, `kcal` | `meal` aus `Meal` (Vorgabe `snack`), `unit` `g` oder `ml`, Zahlen von 0 bis 100.000 |
+| weight | `date`, `weight` | 1 bis 1000 kg, eines je Tag: `add` ändert ein vorhandenes |
+| goals | eines von `kcal`, `protein`, `carbs`, `fat`, `weight` | höchstens ein Eintrag: `add` ergänzt ihn |
 | memory | `text` | höchstens 500 Zeichen |
 | notes | `title` oder `text` | `edited` (letzte Änderung) setzt `Store` bei jedem Speichern selbst |
 
@@ -185,6 +190,15 @@ Die vollständige Tool-Referenz steht in [AGENT.md](AGENT.md#tools).
 Mit `onLine` (Telefonat) bekommt der Aufrufer jede Zeile, sobald sie da ist; `Agent.request` baut daraus mit `joined` die normale Antwort.
 
 Mit `publicOnly` (Seitenabruf) prüft `requirePublic()` jede Adresse **vor** der Anfrage, auch jedes Weiterleitungsziel (höchstens 5), und es werden höchstens 2 Mio. Zeichen gelesen.
+
+### Open Food Facts
+
+`FoodFacts` nutzt zwei Adressen, beide ohne Konto: die Suche `search.openfoodfacts.org/search` und für Strichcodes `de.openfoodfacts.org/api/v2/product/<code>.json` (auf Englisch `world.`). Die ältere Suche unter `/cgi/search.pl` und `/api/v2/search` antwortet ohne Konto mit HTTP 503 (Stand Dezember 2026).
+
+- Die Suche durchsucht Marken nicht mit. Jedes Wort geht deshalb als `("skyr" OR brands:"xx:skyr" OR brands:"xx:Skyr")` hinaus.
+- Sie sortiert nach Beliebtheit (`unique_scans_n`). Die App stellt Produkte nach vorn, deren Name kaum mehr als die Suchwörter enthält.
+- Produkte ohne Energie fallen weg, außer beim Strichcode. Fehlen kcal, rechnet `parse` sie aus Kilojoule.
+- Gesucht wird erst auf Knopfdruck, nicht bei jedem Buchstaben: So verlangt es der Dienst. Er bekommt auch eine Kennung der App.
 
 ---
 
@@ -395,6 +409,7 @@ Mit `edited` gilt nur die letzte Minute als „seit dem letzten Aufruf“: Ein T
 - **Datum und Uhrzeit:** `DateField` und `TimeField` öffnen die Auswahl von Material 3.
 - **Mehrere Listen/Pläne:** `GroupTab` ist der gemeinsame Rahmen für Einkauf und Fitness (auswählen, anlegen, umbenennen, löschen).
 - **Rezepte:** `RecipesTab` wechselt zwischen `RecipeList`, `RecipeView` und `RecipeEditor`. Der Editor füllt den ganzen Tab, speichert aber erst auf Knopfdruck und fragt vor dem Verwerfen.
+- **Ernährung und Gewicht:** `FitnessTab` wechselt zwischen `WorkoutPage`, `NutritionPage` und `WeightPage`. `FoodDialog` hält die genauen Werte neben dem gerundeten Text im Feld, damit mehrmaliges Ändern der Menge nichts verfälscht. `WeightChart` zeichnet auf ein `Canvas`; die Liste darunter nennt dieselben Werte für Vorleser.
 - **Notizen:** `NoteGrid` zeigt Karten im Staggered Grid, gruppiert nach `edited` (Heute, Letzte 7 Tage, Älter). `NoteEditor` füllt den ganzen Tab und speichert ohne Knopf: beim Verlassen (`onDispose`, also auch beim Tabwechsel) und bei `ON_STOP`. Lässt sich nicht speichern (Speicher voll), bleibt der Editor mit dem Text offen.
 - **Anlegen/Bearbeiten-Muster:** Der Dialog bekommt ein `JSONObject`. Ohne `id` legt er an, mit `id` bearbeitet er (Hilfsfunktion `upsert`). Geleerte optionale Felder werden als `JSONObject.NULL` übergeben und dadurch entfernt. Hat der Agent den Eintrag inzwischen gelöscht, legt `upsert` ihn neu an. Geschrieben werden nur geänderte Felder, damit nicht verloren geht, was der Agent bei offenem Dialog geändert hat.
 - **Kein Textverlust:** `configChanges` im Manifest verhindert, dass Drehen oder der Wechsel in den Dunkelmodus die Activity neu erzeugt. Ein Tipp neben einen Eingabe-Dialog schließt ihn nicht. Termin- und Aufgaben-Dialog überleben auch, dass Android die App im Hintergrund beendet (`rememberSaveable`). Ein `SaveableStateHolder` in `App()` behält halb Getipptes in Chat und Einkauf beim Tabwechsel. `singleTop` verhindert ein zweites Fenster beim Tipp auf eine Benachrichtigung.
@@ -408,8 +423,9 @@ Mit `edited` gilt nur die letzte Minute als „seit dem letzten Aufruf“: Ein T
 
 | Berechtigung | Wofür |
 |--------------|-------|
-| `INTERNET` | LLM-API, Websuche, Seitenabruf, einmaliger Download von Sprachmodell und Stimme |
+| `INTERNET` | LLM-API, Websuche, Open Food Facts, Seitenabruf, einmaliger Download von Sprachmodell und Stimme |
 | `RECORD_AUDIO` | Spracheingabe und Telefonieren (Laufzeitabfrage beim ersten Tipp auf Mikrofon oder Hörer) |
+| `CAMERA` | Strichcodes scannen (Laufzeitabfrage beim ersten Scan). Bilder verlassen den Scanner nicht |
 | `POST_NOTIFICATIONS` | Benachrichtigungen (Laufzeitabfrage ab Android 13) |
 | `RECEIVE_BOOT_COMPLETED` | Erinnerungen nach Neustart neu planen |
 | `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC` | KI-Antworten und Downloads laufen weiter, wenn die App im Hintergrund ist |
@@ -432,7 +448,7 @@ Keine Speicher- oder Foto-Berechtigung: `MediaStore.Downloads` und der Foto-Pick
 | Sprachmodell | Wird per HTTPS geladen und vor der Nutzung per SHA-256 geprüft | – |
 | Sprachaufnahmen | Bleiben im Speicher, werden nicht gespeichert und nicht gesendet | – |
 | Eingaben vom Modell | Werden validiert (`Store.validate`), URLs auf http(s) begrenzt, Dateinamen bereinigt | – |
-| Prompt-Injection | Webinhalte und Bilder gehen ungefiltert ans Modell, das alle Listen ändern kann (im Chat rückgängig zu machen). Das Gedächtnis ist nach einem Web-Tool bis zur nächsten Nutzer-Nachricht gesperrt. Hinausschicken kann es Daten per `fetch_url` nicht: erlaubt sind nur ganze Adressen aus `web_search` oder aus Nutzer-Nachrichten (`Chat.mayFetch`). Der zweite Weg nach außen ist die Suche: Der Suchtext geht an DuckDuckGo, aber ohne `!` und `\`, die an andere Seiten weiterleiten würden. Andere Links in Antworten zeigen ihre volle Adresse | Bestätigung vor Löschen, Tool-Freigaben pro Sitzung |
+| Prompt-Injection | Webinhalte und Bilder gehen ungefiltert ans Modell, das alle Listen ändern kann (im Chat rückgängig zu machen). Das Gedächtnis ist nach einem Web-Tool bis zur nächsten Nutzer-Nachricht gesperrt. Hinausschicken kann es Daten per `fetch_url` nicht: erlaubt sind nur ganze Adressen aus `web_search` oder aus Nutzer-Nachrichten (`Chat.mayFetch`). Der zweite Weg nach außen ist die Suche: Der Suchtext geht an DuckDuckGo, aber ohne `!` und `\`, die an andere Seiten weiterleiten würden, beim Nachschlagen von Lebensmitteln an Open Food Facts. Andere Links in Antworten zeigen ihre volle Adresse | Bestätigung vor Löschen, Tool-Freigaben pro Sitzung |
 | Datenabfluss | An den Anbieter gehen Chatverlauf, Bilder und alles, was der Agent per Tool liest | vertrauenswürdigen/lokalen Anbieter wählen |
 | Backup-Datei | Unverschlüsselt, mit Notizen und Chats, aber ohne API-Keys. Beim Einlesen werden Einträge validiert und nur Chat-Namen der Form `<Zahl>.json` angenommen | Verschlüsselung mit Passwort |
 | Android-Sicherung | Einträge können in die Cloud-Sicherung gelangen. Einstellungen samt API-Key sind ausgeschlossen (`res/xml/backup_rules.xml`, `data_extraction_rules.xml`), Chats liegen außerhalb | `android:allowBackup="false"`, wenn auch Einträge nicht gesichert werden sollen |
@@ -527,6 +543,8 @@ Keine Speicher- oder Foto-Berechtigung: `MediaStore.Downloads` und der Foto-Pick
 | `LanguageTest.theAssistantIsToldEverythingInEnglish`, `remindersAreEnglish` | Prompt, Tools, Fehlermeldungen, Ansagen, Widget und Erinnerungen auf Englisch |
 | `LanguageTest.thePhoneDecidesUntilTheUserChooses`, `oldChatsKeepTheirErrorsAndSourcesInBothLanguages` | Vorgabe vom Handy, gespeicherte Wahl, Chats aus der anderen Sprache |
 | `LanguageTest.englishIsSpelledOutForTheVoice`, `anythingCanBeSpokenWithoutCrashing`, `englishSentencesEndWhereTheyShould` | Vorlesen auf Englisch: Zahlen, Uhrzeiten, Daten, Satzenden, Denkpausen |
+| `NutritionTest.*` | Validierung, ein Gewicht je Tag, Summen, Umrechnen, Antworten von Open Food Facts mit ihren Macken, Tools der KI |
+| `NutritionScreenTest.foodAndWeightAreTracked` | Oberfläche: suchen, Menge ändern, zuletzt Gegessenes ohne Netz, Ziele, Gewicht |
 | `NoteEditorTest.notesAreSavedOnTabChangeAndWhenLeavingTheApp` | Oberfläche: Notizen speichern von selbst, Änderungen der KI bleiben |
 | `RecipeScreenTest.anOpenRecipeFollowsWhatTheAssistantChanges` | Oberfläche: Ein offenes Rezept und sein Editor vertragen Änderungen der KI, richtige Mengen auf der gewählten Einkaufsliste |
 | `CallTest.streamsOfPickyProvidersKeepEveryToolCall`, `StoreTest.aMovedReminderEndsThePostponedOne` | Tool-Aufrufe ohne Nummer oder mit leerer id, verlegte Erinnerungen |
@@ -537,7 +555,7 @@ Keine Speicher- oder Foto-Berechtigung: `MediaStore.Downloads` und der Foto-Pick
 
 Alle außer `MarkdownTest` laufen mit **Robolectric**, weil sie Android-Funktionen brauchen. Beim ersten Lauf lädt Robolectric einmalig die Android-Laufzeit (`android-all`) aus Maven Central.
 
-**Nicht automatisiert getestet** und nur manuell auf dem Gerät prüfbar: der Rest der Oberfläche, echte LLM-Anbieter, die Live-Suche, PDF-Ausgabe, Bildverarbeitung, ob Android Alarme pünktlich auslöst, das Widget auf dem Startbildschirm sowie Spracheingabe und Telefonat (Mikrofon, Modell-Download, native Erkennung und Stimme, Lautsprecher). Die native Bibliothek läuft nur auf Android, nicht in JVM-Tests.
+**Nicht automatisiert getestet** und nur manuell auf dem Gerät prüfbar: der Rest der Oberfläche, echte LLM-Anbieter, die Live-Suche, PDF-Ausgabe, Bildverarbeitung, der Strichcode-Scanner, ob Android Alarme pünktlich auslöst, das Widget auf dem Startbildschirm sowie Spracheingabe und Telefonat (Mikrofon, Modell-Download, native Erkennung und Stimme, Lautsprecher). Die native Bibliothek läuft nur auf Android, nicht in JVM-Tests.
 
 ---
 
@@ -566,6 +584,7 @@ adb install -r app\build\outputs\apk\release\app-release.apk
 | compileSdk / targetSdk / minSdk | 35 / 35 / 29 |
 | Compose BOM | 2024.12.01 (Material 3, material-icons-core) |
 | activity-compose | 1.9.3 |
+| ZXing Android Embedded | 4.3.0 |
 | Test: JUnit / Robolectric | 4.13.2 / 4.14.1 |
 
 Release-Build: signiert mit demselben Schlüssel wie der Debug-Build (`~/.android/debug.keystore`), damit sich beide übereinander installieren lassen. R8 lässt ungenutzten Bibliothekscode weg; die Tests prüfen nur die unverkleinerte Debug-Version, nach größeren Änderungen deshalb die Release-APK kurz von Hand ausprobieren. Der Schlüssel hat das Standardpasswort von Android. Für einen Verkauf oder den Play Store sollte ein eigener her, und zwar vor der ersten Weitergabe: Danach lässt er sich für installierte Apps nicht mehr einfach wechseln.
