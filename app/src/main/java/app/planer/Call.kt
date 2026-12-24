@@ -15,9 +15,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -83,9 +86,13 @@ class Endpointer {
     private val blocks = ArrayDeque<FloatArray>()
     private var noise = 0.01f // Grundrauschen: fällt sofort, steigt langsam (verdoppelt sich in rund 5 Sekunden)
     private var loud = 0
-    private var quiet = 0
+    /** So viele Stücke ist es seit dem letzten Wort still. */
+    var quiet = 0
+        private set
     var speaking = false
         private set
+    /** Nach so vielen stillen Stücken ist der Satz zu Ende. Gilt bis zum nächsten Wort. */
+    var pause = PAUSE
 
     /** true: Der Satz ist zu Ende, [pcm] liefert ihn. */
     fun add(block: FloatArray): Boolean {
@@ -93,13 +100,15 @@ class Endpointer {
         noise = if (rms < noise) (noise + rms) / 2 else noise * 1.003f
         val on = rms > maxOf(noise * if (speaking) 2.5f else 4f, 0.004f)
         blocks.add(block)
-        if (speaking) quiet = if (on) 0 else quiet + 1
-        else {
+        if (speaking) {
+            quiet = if (on) 0 else quiet + 1
+            if (on) pause = PAUSE
+        } else {
             loud = if (on) loud + 1 else maxOf(0, loud - 1) // ein einzelnes Klopfen zählt nicht
             if (loud >= START) speaking = true
             else while (blocks.size > BEFORE) blocks.removeFirst()
         }
-        return speaking && (quiet >= PAUSE || blocks.size >= LONGEST)
+        return speaking && (quiet >= pause || blocks.size >= LONGEST)
     }
 
     fun pcm(): FloatArray = FloatArray(blocks.size * BLOCK).also { all -> blocks.forEachIndexed { i, b -> b.copyInto(all, i * BLOCK) } }
@@ -108,9 +117,23 @@ class Endpointer {
         const val BLOCK = Voice.RATE / 50 // 20 ms
         private const val START = 6 // 120 ms laut
         private const val BEFORE = 25 // 0,5 s vor dem Beginn behalten: leise Anlaute
-        private const val PAUSE = 45 // 0,9 s Stille beenden den Satz
+        const val PAUSE = 80 // 1,6 s Stille beenden den Satz
+        const val THINKING = 150 // 3 s, wenn er noch unfertig klingt: Der Nutzer überlegt
         private const val LONGEST = 60 * 50 // 60 s
     }
+}
+
+private val OPEN_END = ("und oder aber weil dass ob wenn sowie also der den dem des einen einem einer eines meinen meinem meiner deinen für von vom zum zur beim im am ins bis ohne gegen " +
+    "äh ähm öh öhm ehm hm hmm and or the for uh").split(" ").toSet()
+
+/**
+ * Klingt [text] so, als käme noch etwas? Die Satzzeichen setzt die Spracherkennung, oft auch hinter halbe Sätze: Deshalb zählt zuerst das letzte Wort.
+ * Wörter wie „an“, „ein“ oder „auf“ fehlen in der Liste, sie beenden ganze Sätze („Was steht morgen an?“).
+ */
+fun unfinished(text: String): Boolean {
+    val words = text.split(Regex("""[^\p{L}\d]+""")).filter { it.isNotEmpty() }
+    val end = text.trimEnd().lastOrNull() ?: return false
+    return words.lastOrNull()?.lowercase() in OPEN_END || end in ",;:-–…" || end !in ".!?" && words.size >= 4
 }
 
 /** Was die KI mit einem Tool-Aufruf gerade tut, zum Ansagen und Anzeigen; null: nicht der Rede wert. Löschen fehlt, weil die KI dafür erst fragen muss. */
@@ -174,6 +197,7 @@ object Call {
     private var chat: Chat? = null
     @Volatile private var turn = 0 // was eine ältere Antwort noch schickt, zählt nicht mehr
     @Volatile private var soundUntil = 0L // bis dahin ist noch etwas zu hören
+    @Volatile private var quick = true
     @Volatile private var finished = false // Antippen beim Sprechen: Satz zu Ende
 
     /** Was vor dem ersten Telefonat noch zu laden ist. */
@@ -208,12 +232,12 @@ object Call {
                 chat.changes.clear()
                 since = System.currentTimeMillis()
                 while (true) {
-                    val pcm = listen() ?: break
+                    val (pcm, guess) = listen(app, model) ?: break
                     state = State.THINKING
                     var failed: Exception? = null
                     val answering = launch {
                         try {
-                            val text = withContext(Dispatchers.Default) { Voice.recognize(app, model, pcm) }
+                            val text = guess?.await() ?: withContext(Dispatchers.Default) { recognize(app, model, pcm) }
                             if (text.any(Char::isLetterOrDigit)) answer(app, chat, text) // sonst war es nur ein Geräusch
                         } catch (e: CancellationException) {
                             throw e
@@ -258,8 +282,18 @@ object Call {
         }
     }
 
-    /** Der nächste Satz des Nutzers; null, wenn er lange nichts sagt. */
-    private suspend fun listen(): FloatArray? {
+    /** Merkt sich, ob das schnell genug geht, um es schon in jeder Sprechpause zu tun. */
+    private fun recognize(app: Context, model: SpeechModel, pcm: FloatArray): String {
+        val start = now()
+        return Voice.recognize(app, model, pcm).also { quick = now() - start < maxOf(2_500, pcm.size * 500L / Voice.RATE) } // oder halb so lange wie das Gesagte
+    }
+
+    /**
+     * Der nächste Satz des Nutzers und, wenn er schon in der Pause erkannt wurde, sein Text; null, wenn der Nutzer lange nichts sagt.
+     * In jeder Pause wird erkannt, was bisher gesagt ist: Klingt es unfertig, bekommt der Nutzer mehr Zeit zum Überlegen.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class) // getCompleted
+    private suspend fun listen(app: Context, model: SpeechModel): Pair<FloatArray, Deferred<String>?>? {
         state = State.LISTENING
         finished = false
         return withContext(Dispatchers.IO) {
@@ -267,19 +301,27 @@ object Call {
             var idle = 0
             var sound = false
             var sentence: FloatArray? = null
+            var guess: Deferred<String>? = null
+            var last: Deferred<String>? = null // auch eine überholte: Es läuft nie mehr als eine
             Voice.mic(Endpointer.BLOCK) { block ->
                 val peak = block.maxOf { kotlin.math.abs(it) }
                 level = if (muted) 0f else maxOf(minOf(1f, peak * 3), level * 0.9f)
                 sound = sound || peak > 0f
                 if (muted) ear = Endpointer()
                 else if (ear.add(block) || finished && ear.speaking) sentence = ear.pcm()
+                else if (ear.quiet == 0) guess = null
+                else if (ear.quiet == GUESS && quick && last?.isCompleted != false) {
+                    val soFar = ear.pcm()
+                    guess = this@Call.scope.async(Dispatchers.Default) { recognize(app, model, soFar) }.also { last = it }
+                    ear.pause = Endpointer.THINKING
+                } else guess?.let { if (it.isCompleted && it.getCompletionExceptionOrNull() == null && !unfinished(it.getCompleted())) ear.pause = Endpointer.PAUSE }
                 idle = if (ear.speaking) 0 else idle + 1
                 // Mikrofonsperre: Android liefert lauter Nullen statt eines Fehlers
                 if (!sound && !muted && idle > 3 * SECOND) throw IOException("Mikrofon ist gesperrt oder wird von einer anderen App benutzt")
                 isActive && sentence == null && idle < if (muted) 5 * 60 * SECOND else 60 * SECOND
             }
             level = 0f
-            sentence
+            sentence?.let { it to guess }
         }
     }
 
@@ -360,6 +402,7 @@ object Call {
         }
     }
 
+    private const val GUESS = Endpointer.PAUSE * 4 / 10 // nach 0,64 s Stille erkennen, was bisher gesagt ist
     private const val SECOND = Voice.RATE / Endpointer.BLOCK
     private const val STEP = Tts.RATE / 20 // 50 ms
     private val SOUND = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()

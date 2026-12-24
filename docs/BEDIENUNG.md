@@ -202,7 +202,7 @@ Du sprichst, die KI antwortet mit einer Stimme, und danach hört sie wieder zu. 
 
 | Anzeige | Bedeutung | Antippen der Mitte |
 |---------|-----------|--------------------|
-| Hört zu | Sprich einfach. Nach knapp einer Sekunde Pause gilt dein Satz als fertig. Der Kreis zeigt, wie laut du ankommst. | beendet deinen Satz sofort, praktisch bei Lärm |
+| Hört zu | Sprich einfach. Nach gut anderthalb Sekunden Pause gilt dein Satz als fertig. Klingt er unfertig („Setz Milch und …“), wartet die App drei Sekunden, damit du überlegen kannst. Der Kreis zeigt, wie laut du ankommst. | beendet deinen Satz sofort, praktisch bei Lärm |
 | Denkt nach … oder der aktuelle Schritt, z. B. „Ich schaue im Netz nach: …“ | Die KI arbeitet. Bleibt es länger still, sagt die App, was gerade passiert, oder dass die KI noch dran ist. | bricht ab |
 | Spricht | Das Mikrofon ist aus, damit sie sich nicht selbst hört. | sie verstummt, du bist dran |
 

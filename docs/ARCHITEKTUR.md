@@ -294,7 +294,8 @@ Voice.recognize() ─► Text ─► Chat.send(…, live) ─► Agent.request(s
 
 - **Halbduplex:** Das Mikrofon ist aus, solange die KI spricht. Sonst hörte sie sich über den Lautsprecher selbst. Unterbrochen wird durch Antippen.
 - **Kurze Pausen:** Der erste Satz wird vorgelesen, während die KI noch schreibt, und immer ein Satz im Voraus berechnet. Sehr kurze Sätze („Klar!“) warten auf den nächsten, allein klingen sie unnatürlich.
-- **Satzende:** `Endpointer` vergleicht die Lautstärke mit dem Grundrauschen, das er laufend mitschätzt. 120 ms laut beginnen einen Satz, 0,9 s leise beenden ihn.
+- **Satzende:** `Endpointer` vergleicht die Lautstärke mit dem Grundrauschen, das er laufend mitschätzt. 120 ms laut beginnen einen Satz, 1,6 s leise beenden ihn.
+- **Denkpausen:** Nach 0,64 s Stille erkennt die App schon, was bisher gesagt ist. Klingt der Text unfertig (`unfinished`: letztes Wort wie „und“ oder „für“, Komma am Ende, kein Satzzeichen), verlängert sie die Pause auf 3 s. Spricht der Nutzer weiter, verfällt das Ergebnis, sonst ist es die Erkennung für die Antwort und kostet keine zusätzliche Zeit. Dauerte eine Erkennung länger als 2,5 s und länger als die Hälfte des Gesagten (große Whisper-Modelle, schwache Handys), entfällt das, bis es wieder schneller geht.
 - **Kein stummes Warten:** Solange die KI arbeitet, prüft `Call.answer`, wie lange nichts zu hören war. `Patience` sagt nach 2,5 s den aktuellen Schritt an (`step` übersetzt den Tool-Aufruf, jeden Satz nur einmal je Antwort), sonst nach 8 s ein Lebenszeichen, dann in langsam wachsenden Abständen. Die Ansagen kommen von der App, stehen nicht im Verlauf und gehen nicht an die KI.
 - **Nur im Vordergrund:** `MainActivity.onStop` legt auf (Android liefert im Hintergrund Stille), lässt einen Download aber weiterlaufen. Verliert die App den Tonfokus, z. B. durch einen Anruf, legt sie auch auf.
 - **Verlauf:** Das Gespräch läuft über denselben `Chat` wie Getipptes. `Live` trägt Modell und Textempfänger einer Runde. Nutzt sie ein anderes Modell als der Chat, bringt `neutralize` den Verlauf davor und danach auf das reine OpenAI-Format.
@@ -483,6 +484,7 @@ Keine Speicher- oder Foto-Berechtigung: `MediaStore.Downloads` und der Foto-Pick
 | `CallTest.anythingCanBeSpokenWithoutCrashing` | 20.000 zufällige Texte: kein Absturz, keine Ziffer bleibt übrig |
 | `CallTest.sentencesComeOutAsSoonAsTheyAreComplete` | Sätze aus dem Datenstrom, egal wie er zerteilt ist |
 | `CallTest.aPauseEndsTheSentenceEvenInANoisyRoom`, `aRoomThatGetsLouderDoesNotKeepTheSentenceOpen` | Beginn und Ende eines Satzes am Mikrofon, auch bei Rauschen |
+| `CallTest.anUnfinishedSentenceGetsMoreTimeUntilTheNextWord`, `halfSentencesAreRecognized` | Mehr Zeit zum Überlegen bei halben Sätzen |
 | `CallTest.voicesAreReadyToUse` | Klangvorlagen haben das erwartete Format |
 | `CallTest.aStreamGivesTheSameAnswerAsAPlainReply`, `aBrokenStreamIsAnErrorAndNotAnAnswer` | Datenstrom wird zur normalen Antwort, Abbrüche zum Fehler |
 | `CallTest.onThePhoneNothingIsDeletedWithoutAsking` | Löschen erst nach Rückfrage, eigenes Modell, Rückgängig fürs ganze Gespräch |
@@ -547,6 +549,7 @@ Bewusste Vereinfachungen. Die meisten sind im Code mit `shortcut:` markiert.
 | `chats/*.json` | Nur die letzten 3 Nutzer-Nachrichten eines Chats behalten ihr Bild | alte Bilder sichtbar bleiben sollen → Bilder separat speichern |
 | Spracheingabe | Erst aufnehmen, dann erkennen, kein Live-Text während des Sprechens; max. 120 s | Live-Anzeige gewünscht → Streaming-API von transcribe.cpp (`transcribe_stream_begin`) |
 | Spracheingabe | Nur arm64-v8a und x86_64 gebaut | ältere 32-Bit-Geräte unterstützt werden sollen → `armeabi-v7a` in `abiFilters` |
+| `unfinished()` | Rät am letzten Wort und an den Satzzeichen der Spracherkennung, ob noch etwas kommt; eine Denkpause nach einem fertigen Satz erkennt es nicht | das öfter unterbricht → `Endpointer.PAUSE` verlängern oder einstellbar machen |
 | `Endpointer` | Unterscheidet nicht zwischen Stimme und anderem Lärm; bei Musik endet der Satz erst durch Antippen | das im Alltag stört → Silero VAD |
 | Telefonat | Kein Unterbrechen per Stimme, nur im Vordergrund, kein Bluetooth-Mikrofon | gewünscht → Echounterdrückung (`VOICE_COMMUNICATION`), Vordergrunddienst mit Typ `microphone` |
 | `speakable()` | Kennt gängige Schreibweisen, keine Brüche, römischen Zahlen oder gebeugten Zahlwörter („einem“) | etwas falsch vorgelesen wird → Regel ergänzen |

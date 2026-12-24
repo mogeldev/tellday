@@ -95,12 +95,33 @@ class CallTest {
             assertFalse(ear.speaking)
             assertEquals(-1, feed(tone(1.5, 0.2f)))
             assertTrue(ear.speaking)
-            assertEquals(-1, feed(tone(0.5, noise))) // Atempause
+            assertEquals(-1, feed(tone(1.2, noise))) // kurz überlegt
             assertEquals(-1, feed(tone(1.5, 0.2f)))
-            assertEquals(44, feed(tone(3.0, noise)))
+            assertEquals(Endpointer.PAUSE - 1, feed(tone(4.0, noise)))
             val seconds = ear.pcm().size / Voice.RATE.toDouble()
-            assertTrue("$seconds s", seconds in 4.7..5.0) // samt einer halben Sekunde davor
+            assertTrue("$seconds s", seconds in 6.1..6.4) // samt einer halben Sekunde davor
         }
+    }
+
+    @Test
+    fun anUnfinishedSentenceGetsMoreTimeUntilTheNextWord() {
+        val ear = Endpointer()
+        fun feed(blocks: List<FloatArray>) = blocks.indexOfFirst(ear::add)
+        feed(tone(2.0, 0.001f))
+        feed(tone(1.0, 0.2f))
+        assertEquals(-1, feed(tone(0.5, 0.001f)))
+        ear.pause = Endpointer.THINKING
+        assertEquals(-1, feed(tone(2.4, 0.001f))) // überlegt fast drei Sekunden
+        assertEquals(-1, feed(tone(1.0, 0.2f)))
+        assertEquals(Endpointer.PAUSE - 1, feed(tone(4.0, 0.001f))) // danach gilt wieder die normale Pause
+    }
+
+    @Test
+    fun halfSentencesAreRecognized() {
+        for (t in listOf("Setz Milch und", "Setz Milch und.", "Ich brauche noch Eier, ähm...", "Trag einen Termin ein für den", "Erinnere mich daran, dass", "Milch, Eier,", "Ich wollte morgen vielleicht noch"))
+            assertTrue(t, unfinished(t))
+        for (t in listOf("Setz Milch auf die Liste.", "Was steht morgen an?", "Trag das ein.", "Ja", "Ja.", "Nein danke", "Lösch das!", "Schalte es auf laut.", "", "."))
+            assertFalse(t, unfinished(t))
     }
 
     @Test
