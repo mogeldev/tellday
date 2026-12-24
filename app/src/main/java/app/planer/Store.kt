@@ -39,7 +39,7 @@ class Change(val kind: String, val id: Int, val before: String?, val after: Stri
  * UI und KI-Agent arbeiten auf denselben Funktionen.
  */
 object Store {
-    val KINDS = listOf("lists", "shopping", "plans", "fitness", "calendar", "tasks", "notes", "memory")
+    val KINDS = listOf("lists", "shopping", "plans", "fitness", "calendar", "tasks", "notes", "recipes", "memory")
     /** So stehen die Tage in der Datenbank, in jeder Sprache. Zum Anzeigen: [dayName]. */
     val DAYS = listOf("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")
     /** Vorschläge in der Sprache der App. Gespeichert wird der Name selbst: Vorhandene Einträge behalten ihn beim Wechsel. */
@@ -62,6 +62,7 @@ object Store {
         "calendar" to listOf("title", "start"),
         "tasks" to listOf("title"),
         "notes" to emptyList(), // Titel oder Text, siehe validate
+        "recipes" to listOf("title"),
         "memory" to listOf("text"), // was die KI in jedem Chat wissen soll
     )
 
@@ -115,6 +116,7 @@ object Store {
     fun add(kind: String, item: JSONObject): JSONObject {
         checkKind(kind)
         item.keys().asSequence().filter { item.isNull(it) || it == "id" }.toList().forEach { item.remove(it) }
+        if (kind == "recipes") normalizeRecipe(item)
         validate(kind, item)
         complete(kind, item)
         val id = insert(kind, item)
@@ -126,6 +128,7 @@ object Store {
     fun update(kind: String, id: Int, fields: JSONObject): JSONObject? {
         val merged = list(kind).find { it.getInt("id") == id } ?: return null
         fields.keys().forEach { if (fields.isNull(it)) merged.remove(it) else merged.put(it, fields.get(it)) } // null entfernt das Feld; eine fremde id verwirft write
+        if (kind == "recipes") normalizeRecipe(merged)
         validate(kind, merged, fields)
         complete(kind, merged)
         write(kind, id, merged)
@@ -318,8 +321,11 @@ object Store {
         }
         if (item.has("snoozed")) require(isTime(item.get("snoozed"))) { tr("snoozed muss das Format yyyy-MM-ddTHH:mm haben", "snoozed must have the format yyyy-MM-ddTHH:mm") }
         if (kind == "memory") require(item.getString("text").length <= MAX_MEMORY) { tr("text darf höchstens $MAX_MEMORY Zeichen haben", "text may have at most $MAX_MEMORY characters") } // geht mit jeder Anfrage an die KI
+        if (kind == "recipes" && item.has("ingredients")) require((item.get("ingredients") as? JSONArray)?.let { a -> (0 until a.length()).all { a.optJSONObject(it)?.optString("name")?.isNotBlank() == true } } == true) {
+            tr("ingredients muss eine Liste aus {name, qty} sein", "ingredients must be a list of {name, qty}")
+        }
         // Text wie "8-12" zeigt die Oberfläche sonst als 0 an
-        val numbers = listOf("remind_min") + if (kind == "fitness") listOf("sets", "reps", "weight") else emptyList()
+        val numbers = listOf("remind_min") + when (kind) { "fitness" -> listOf("sets", "reps", "weight"); "recipes" -> listOf("servings", "minutes"); else -> emptyList() }
         numbers.forEach { if (item.has(it) && (it == "remind_min" || sent.has(it))) require(item.opt(it) is Number && item.getLong(it) in Int.MIN_VALUE..Int.MAX_VALUE) { tr("$it muss eine Zahl sein", "$it must be a number") } }
         if (kind == "fitness") require(item.getString("day") in DAYS) { tr("day muss einer von $DAYS sein", "day must be one of $DAYS") }
         val g = GROUPS[kind] ?: return

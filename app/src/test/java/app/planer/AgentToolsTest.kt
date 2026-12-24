@@ -914,7 +914,7 @@ class AgentToolsTest {
     @Test
     fun everyFieldAnEntryCanHaveIsNamedInTheTools() {
         // Strenge Anbieter lassen nur durch, was hier steht
-        val all = setOf("name", "list", "qty", "done", "plan", "exercise", "day", "sets", "reps", "weight", "title", "text", "note", "start", "remind_min", "repeat", "until", "skip", "due", "remind_at")
+        val all = setOf("name", "list", "qty", "done", "plan", "exercise", "day", "sets", "reps", "weight", "title", "text", "note", "start", "remind_min", "repeat", "until", "skip", "due", "remind_at", "servings", "minutes", "ingredients", "steps", "source")
         for ((tool, key) in listOf("add_item" to "item", "update_item" to "fields")) {
             val f = (0 until TOOLS.length()).map { TOOLS.getJSONObject(it).getJSONObject("function") }.first { it.getString("name") == tool }
             val p = f.getJSONObject("parameters").getJSONObject("properties")

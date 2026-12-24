@@ -43,7 +43,16 @@ enum class CallVoice(private val de: String, private val en: String, private val
     val note get() = tr(noteDe, noteEn)
 }
 
-/** Sprachausgabe auf dem Handy mit articulino.cpp. */
+/** Womit die KI spricht. Die Konstanten stehen in den Einstellungen: nicht umbenennen. */
+enum class CallEngine(private val de: String, private val en: String, private val noteDe: String, private val noteEn: String) {
+    TELLDAY("Tellday", "Tellday", "Klingt am natürlichsten, einmalig 137 MB", "Sounds most natural, 137 MB once"),
+    ANDROID("Android", "Android", "Die Sprachausgabe deines Handys, ohne Download", "Your phone's text-to-speech, no download");
+
+    val title get() = tr(de, en)
+    val note get() = tr(noteDe, noteEn)
+}
+
+/** Sprachausgabe auf dem Handy mit articulino.cpp, auf Wunsch mit der von Android ([AndroidTts]). */
 object Tts : ModelFile {
     const val RATE = 24_000
     override val title get() = tr("Stimme", "voice")
@@ -58,11 +67,17 @@ object Tts : ModelFile {
     private external fun nativeVoice(handle: Long, pcm: FloatArray, rate: Int)
     private external fun nativeSay(handle: Long, utf8: ByteArray, english: Boolean): FloatArray
 
-    fun voice(ctx: Context): CallVoice = Agent.prefs(ctx).getString("call_voice", null).let { name -> CallVoice.entries.find { it.name == name } } ?: CallVoice.FRAU
+    /** Eine Persönlichkeit als Mann oder Frau bringt ihre Stimme mit, sonst zählt die Wahl des Nutzers. */
+    fun voice(ctx: Context): CallVoice = Agent.persona.voice ?: Agent.prefs(ctx).getString("call_voice", null).let { name -> CallVoice.entries.find { it.name == name } } ?: CallVoice.FRAU
     fun choose(ctx: Context, v: CallVoice) = Agent.prefs(ctx).edit().putString("call_voice", v.name).apply()
+    fun engine(ctx: Context): CallEngine = Agent.prefs(ctx).getString("call_engine", null).let { name -> CallEngine.entries.find { it.name == name } } ?: CallEngine.TELLDAY
+    fun choose(ctx: Context, e: CallEngine) = Agent.prefs(ctx).edit().putString("call_engine", e.name).apply()
+    @Volatile private var android = false // womit das laufende Telefonat spricht
 
     @Synchronized
     fun open(ctx: Context) {
+        android = engine(ctx) == CallEngine.ANDROID
+        if (android) return AndroidTts.open(ctx, voice(ctx))
         Voice.loadNative(ctx)
         // Nur die schnellen Kerne: Sobald ein Thread auf einem langsamen landet, warten alle auf ihn (gemessen: 6 statt 4 Threads auf 8 Kernen sind 50-mal langsamer)
         if (handle == 0L) handle = nativeOpen(path(ctx).path, (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 4))
@@ -71,13 +86,17 @@ object Tts : ModelFile {
     }
 
     @Synchronized
-    fun say(text: String): FloatArray = if (handle == 0L) FloatArray(0) else nativeSay(handle, text.toByteArray(), Language.current == Language.EN)
+    fun say(text: String): FloatArray = if (android) AndroidTts.say(text) else if (handle == 0L) FloatArray(0) else nativeSay(handle, text.toByteArray(), Language.current == Language.EN)
+
+    /** [text] so, wie die gewählte Stimme ihn braucht. */
+    fun prepare(text: String) = if (android) unmarked(text).trim() else speakable(text)
 
     /** Gibt rund 200 MB Arbeitsspeicher frei. */
     @Synchronized
     fun close() {
         if (handle != 0L) nativeClose(handle)
         handle = 0L
+        AndroidTts.close()
     }
 }
 
@@ -211,8 +230,10 @@ object Call {
     @Volatile private var quick = true
     @Volatile private var finished = false // Antippen beim Sprechen: Satz zu Ende
 
+    private fun needed(ctx: Context): List<ModelFile> = listOfNotNull(Voice.model(ctx), Tts.takeIf { it.engine(ctx) == CallEngine.TELLDAY })
+
     /** Was vor dem ersten Telefonat noch zu laden ist. */
-    fun missing(ctx: Context): List<ModelFile> = listOf(Voice.model(ctx), Tts).filterNot { it.path(ctx).exists() }
+    fun missing(ctx: Context): List<ModelFile> = needed(ctx).filterNot { it.path(ctx).exists() }
 
     /** Modell fürs Telefonieren in [chat]; das eigene nur, solange es seine Schnittstelle noch gibt. */
     fun model(chat: Chat): Model? = Agent.callModel?.takeIf { Agent.provider(it) != null } ?: chat.model
@@ -232,7 +253,7 @@ object Call {
         job = scope.launch {
             try {
                 val model = Voice.model(app)
-                val loaded = withContext(Dispatchers.IO) { listOf(model, Tts).count { Voice.ensureModel(app, it, "") } }
+                val loaded = withContext(Dispatchers.IO) { needed(app).count { Voice.ensureModel(app, it, "") } }
                 if (loaded > 0) {
                     // Der Download dauert Minuten: nicht ungefragt zuhören
                     Toast.makeText(app, tr("Alles geladen. Tippe noch einmal auf den Hörer, um zu telefonieren.", "Everything is downloaded. Tap the phone icon again to start the call."), Toast.LENGTH_LONG).show()
@@ -376,7 +397,7 @@ object Call {
     private suspend fun speak(sentences: Channel<String>) = withContext(Dispatchers.IO) {
         val sounds = Channel<FloatArray>(1)
         launch(Dispatchers.Default) {
-            for (s in sentences) speakable(s).takeIf { it.any(Char::isLetter) }?.let {
+            for (s in sentences) Tts.prepare(s).takeIf { it.any(Char::isLetterOrDigit) }?.let {
                 sounds.send(Tts.say(it))
                 ensureActive() // nach dem Unterbrechen nicht noch den Rest ausrechnen
             }

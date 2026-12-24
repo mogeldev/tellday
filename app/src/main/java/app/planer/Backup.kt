@@ -22,7 +22,7 @@ object Backup {
     private const val HEAD = "tellday.json"
     private const val VERSION = 1
     /** Einstellungen, die mitkommen (alles Texte). Nicht dabei: Sprache, Sprachmodell (beides hängt vom Handy ab) und der Stand der Erinnerungen. */
-    private val SETTINGS = listOf("persona", "last_model", "last_effort", "call_model", "call_effort", "call_voice")
+    private val SETTINGS = listOf("persona", "last_model", "last_effort", "call_model", "call_effort", "call_voice", "call_engine")
     private val CHAT = Regex("""\d+\.json""") // auch damit kein Name aus dem Ordner hinausführt
 
     /** Gelesenes, noch nicht übernommenes Backup; die Chats liegen schon in [chats] bereit. */

@@ -125,7 +125,7 @@ class LanguageTest {
         }
         Patience.SIGNS.forEach { assertEnglish(it); assertEquals(it, speakable(it)) }
 
-        (Repeat.entries.map { it.title } + Effort.entries.map { it.title } + CallVoice.entries.flatMap { listOf(it.title, it.note) } + SpeechModel.entries.map { it.note } +
+        (Repeat.entries.map { it.title } + Effort.entries.map { it.title } + CallVoice.entries.flatMap { listOf(it.title, it.note) } + CallEngine.entries.flatMap { listOf(it.title, it.note) } + SpeechModel.entries.map { it.note } +
             SpeechModel.entries.mapNotNull { it.problem(Phone(1, 1, 1, true), true) } + Call.State.entries.map { it.title } + Store.EXERCISES).forEach(::assertEnglish)
 
         // Fehlermeldungen gehen an die KI und stehen rot im Chat
@@ -133,7 +133,7 @@ class LanguageTest {
         for ((tool, args) in listOf(
             "add_item" to """{"kind":"calendar","item":{"title":"x","start":"tomorrow"}}""", "add_item" to """{"kind":"calendar","item":{"title":"x"}}""", "add_item" to """{"kind":"tasks"}""",
             "add_item" to """{"kind":"tasks","items":[{"title":"x","repeat":"daily"},{"title":"y","due":"z"}]}""", "add_item" to """{"kind":"fitness","item":{"exercise":"Plank","day":"Monday"}}""",
-            "add_item" to """{"kind":"tasks","item":{"title":"x","remind_min":5}}""", "update_item" to """{"kind":"notes","id":99,"fields":{"text":"x"}}""", "delete_item" to """{"kind":"notes","id":99}""",
+            "add_item" to """{"kind":"tasks","item":{"title":"x","remind_min":5}}""", "add_item" to """{"kind":"recipes","item":{"title":"x","ingredients":5}}""", "update_item" to """{"kind":"notes","id":99,"fields":{"text":"x"}}""", "delete_item" to """{"kind":"notes","id":99}""",
             "list_items" to """{"kind":"bogus"}""", "fetch_url" to """{"url":"https://x.example"}""", "bogus" to "{}",
         )) Agent.runTool(app, tool, args, chat).let { assertEnglish(it); assertTrue(it, failed(it) || it.startsWith("Unknown")) }
         assertEnglish(Agent.runTool(app, "list_exercises", "", chat))
@@ -180,6 +180,7 @@ class LanguageTest {
         Store.add("calendar", JSONObject().put("title", "Dentist").put("start", "${today}T09:00").put("repeat", "weekly").put("remind_min", 15))
         for (due in listOf(null, today.minusDays(1), today, today.plusDays(1))) Store.add("tasks", JSONObject().put("title", "Task $due").put("due", due?.toString() ?: JSONObject.NULL).put("remind_at", "${today.plusDays(1)}T09:00"))
         Store.add("tasks", JSONObject().put("title", "Old").put("done", true))
+        Store.add("recipes", JSONObject("""{"title":"Pancakes","servings":2,"minutes":20,"ingredients":[{"name":"flour","qty":"200 g"},{"name":"salt"}],"steps":"Mix and fry.","source":"https://www.food.example/x"}"""))
         Store.add("notes", JSONObject().put("title", "Car").put("text", "Tyres"))
         Store.add("memory", JSONObject().put("text", "I eat everything"))
         Agent.saveProviders(app, listOf(Provider("p", "Mine", "http://127.0.0.1:1", "")))
@@ -210,6 +211,9 @@ class LanguageTest {
         tap("Settings"); tap("AI providers"); tap("Mine"); tap("Delete provider"); tap("Cancel"); tap("Cancel"); tap("Add provider"); tap("Cancel"); tap("Done")
         tap("Chat"); tap("More"); tap("Context window"); tap("Cancel"); tap("More"); tap("Reasoning effort"); tap("Cancel"); tap("Choose a model"); tap("Cancel"); tap("All chats"); tap("New chat")
         tap("Shopping"); tap("Edit list"); tap("Rename"); tap("Cancel"); tap("Edit list"); tap("Delete list"); tap("Cancel"); tap("Milk", first = true); tap("Cancel"); tap("Delete ticked items (1)")
+        tap("Recipes"); tap("Pancakes"); tap("+"); tap("Add to shopping list"); tap("Edit"); tap("Cancel"); tap("All recipes"); tap("Add recipe"); tap("Cancel")
+        assertEquals(listOf("flour" to "300 g", "salt" to ""), Store.list("shopping").filter { it.getString("name") != "Milk" }.map { it.getString("name") to it.optString("qty") })
+        tap("Settings"); tap("Calls"); tap("Android"); tap("Done")
         tap("Fitness"); tap("Add exercise on Monday"); tap("Choose exercise"); tap("Deadlift"); tap("Cancel")
         tap("Calendar"); tap("Add event"); tap("Cancel"); tap("Delete"); tap("Only this one")
         tap("Notes"); tap("Tyres"); tap("Delete"); tap("Cancel"); tap("Done")

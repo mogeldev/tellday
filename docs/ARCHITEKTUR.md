@@ -44,6 +44,8 @@ Technische Dokumentation für Entwickler: Aufbau des Codes, Datenfluss, Datenhal
 | [`Backup.kt`](../app/src/main/java/app/planer/Backup.kt) | Backup als ZIP-Datei schreiben, prüfen und übernehmen |
 | [`TodayWidget.kt`](../app/src/main/java/app/planer/TodayWidget.kt) | Widget für den Startbildschirm |
 | [`Markdown.kt`](../app/src/main/java/app/planer/Markdown.kt) | Markdown → `AnnotatedString` für Chat-Antworten |
+| [`Recipes.kt`](../app/src/main/java/app/planer/Recipes.kt) | Rezepte: Mengen umrechnen (`scaled`), auf die Einkaufsliste setzen (`shop`), Zutaten in Form bringen |
+| [`AndroidTts.kt`](../app/src/main/java/app/planer/AndroidTts.kt) | Sprachausgabe von Android als Alternative: Stimme aussuchen, Ton umrechnen |
 | [`Voice.kt`](../app/src/main/java/app/planer/Voice.kt) | Spracheingabe: Modell-Download mit SHA-256-Prüfung, Aufnahme (`AudioRecord`), Aufruf der nativen Erkennung |
 | [`Call.kt`](../app/src/main/java/app/planer/Call.kt) | Telefonat: Ablauf (`Call`), Satzende am Mikrofon (`Endpointer`), Sprachausgabe (`Tts`), Stimmen (`CallVoice`) |
 | [`Speech.kt`](../app/src/main/java/app/planer/Speech.kt) | Text fürs Vorlesen: Sätze aus dem Datenstrom (`Sentences`), Zahlen, Uhrzeiten, Daten und Abkürzungen ausschreiben (`speakable`) |
@@ -129,6 +131,7 @@ Gespeichert wird höchstens, was Android wieder lesen kann (600.000 Zeichen je E
 | fitness | `exercise`, `day` | `plan` ist die `id` eines Eintrags aus `plans`, sonst wie `list` (Standardname „Mein Plan“); `day` ∈ Mo…So; `sets`, `reps`, `weight` nur als Zahl |
 | calendar | `title`, `start` | `start` per `LocalDateTime.parse` lesbar (`yyyy-MM-ddTHH:mm[:ss]`); `remind_min` nur als Zahl; `repeat` aus `Repeat`, `until` und `skip` als Datum, mindestens ein Termin bleibt übrig |
 | tasks | `title` | `due` als Datum, `remind_at` als Datum mit Uhrzeit; `repeat` aus `Repeat` und nur mit `due` oder `remind_at` |
+| recipes | `title` | `ingredients` als Liste aus `{name, qty}` mit Namen (`normalizeRecipe` hilft vorher nach); `servings`, `minutes` nur als Zahl |
 | memory | `text` | höchstens 500 Zeichen |
 | notes | `title` oder `text` | `edited` (letzte Änderung) setzt `Store` bei jedem Speichern selbst |
 
@@ -144,7 +147,7 @@ Gespeichert wird höchstens, was Android wieder lesen kann (600.000 Zeichen je E
 
 ### Einstellungen
 
-SharedPreferences `settings`, Schlüssel `language` (Name aus `Language`, fehlt ohne eigene Wahl), `providers` (JSON-Array der KI-Schnittstellen: `{id, name, url, key}`), `speech_model` (Name aus `SpeechModel`), `call_voice` (Name aus `CallVoice`), `call_model` (eigenes Modell fürs Telefonieren wie `last_model`, fehlt: wie im Chat), `call_effort` (Name aus `Effort`, fehlt: automatisch), `persona` (Name aus `Persona`, Tonfall des Assistenten), `last_effort` (Name aus `Effort`, Vorgabe für den Denkaufwand neuer Chats), `last_model` (Vorgabe für neue Chats: `{provider, id, context}`, `context` 0 = Größe unbekannt), `list` und `plan` (zuletzt gewählte Einkaufsliste und Trainingsplan), `reminded_until` (bis wann Erinnerungen gezeigt sind, Epoch-Millis) und `reminded_zone` (die Zeitzone dazu). Die einzelne Schnittstelle aus älteren Versionen (`base_url`, `api_key`, `model`) übernimmt `Agent.loadProviders`.
+SharedPreferences `settings`, Schlüssel `language` (Name aus `Language`, fehlt ohne eigene Wahl), `providers` (JSON-Array der KI-Schnittstellen: `{id, name, url, key}`), `speech_model` (Name aus `SpeechModel`), `call_voice` (Name aus `CallVoice`, zählt nur bei Persönlichkeiten ohne eigene Stimme), `call_engine` (Name aus `CallEngine`), `call_model` (eigenes Modell fürs Telefonieren wie `last_model`, fehlt: wie im Chat), `call_effort` (Name aus `Effort`, fehlt: automatisch), `persona` (Name aus `Persona`, Tonfall des Assistenten), `last_effort` (Name aus `Effort`, Vorgabe für den Denkaufwand neuer Chats), `last_model` (Vorgabe für neue Chats: `{provider, id, context}`, `context` 0 = Größe unbekannt), `list` und `plan` (zuletzt gewählte Einkaufsliste und Trainingsplan), `reminded_until` (bis wann Erinnerungen gezeigt sind, Epoch-Millis) und `reminded_zone` (die Zeitzone dazu). Die einzelne Schnittstelle aus älteren Versionen (`base_url`, `api_key`, `model`) übernimmt `Agent.loadProviders`.
 
 ---
 
@@ -311,6 +314,8 @@ Voice.recognize() ─► Text ─► Chat.send(…, live) ─► Agent.request(s
 - **articulino.cpp** (Apache 2.0) liest deutschen und englischen Text mit dem Klang einer kurzen Vorlage. Es rechnet mit demselben ggml wie transcribe.cpp und steckt in derselben Bibliothek, die APK wächst dadurch kaum. Auf arm64 leitet `articulino_cpu.cpp` seine Aufrufe an die zur Laufzeit gewählte CPU-Variante weiter.
 - **Geändert** ist eine Stelle: Die Funktion GELU war nur für PC-Prozessoren (AVX2) beschleunigt, jetzt kann der Compiler sie auch fürs Handy vektorisieren.
 - **Modell:** `articulino-q8_0.gguf` (137 MB, Apache 2.0) von Hugging Face, fester Commit, SHA-256 geprüft, abgelegt wie die Sprachmodelle.
+- **Android statt Articulino:** Mit `CallEngine.ANDROID` lässt `AndroidTts` die Sprachausgabe des Handys in eine WAV-Datei schreiben (`synthesizeToFile`) und rechnet sie auf 24 kHz um. So bleiben Vorausrechnen, Unterbrechen und Pausen dieselben. Der Text geht ohne Markdown, aber sonst unverändert hinaus (`unmarked`), Zahlen liest Android selbst. Stimmen, die Internet brauchen, nimmt `pick` nicht. Das Geschlecht verrät Android nicht, die App kennt die Namen der Stimmen von Google und Samsung und verstellt sonst die Tonhöhe.
+- **Persönlichkeit:** `Persona.voice` legt Frau oder Mann fest, erst ohne sie zählt `call_voice` (`Tts.voice`).
 - **Stimmen:** `CallVoice` nennt je Stimme die Vorlage in `assets/voices` (WAV, 24 kHz, mono, 16 Bit, 3 bis 8 s, 44 Bytes Kopf).
 - **Threads:** halb so viele wie Kerne, höchstens 4. Landet ein Thread auf einem langsamen Kern, warten alle auf ihn.
 - **Zahlen:** Das Modell kennt nur Buchstaben. Der Prompt bittet die KI, alles auszuschreiben, `speakable` fängt den Rest ab, mit eigenen Regeln je Sprache (`german`, `english`).
@@ -383,12 +388,13 @@ Mit `edited` gilt nur die letzte Minute als „seit dem letzten Aufruf“: Ein T
 
 ## Oberfläche
 
-- `App()`: `Scaffold` mit `NavigationBar` (6 Tabs, Beschriftung in fester Größe, weil sie sonst auf schmalen Handys nicht nebeneinander passt). Der Inhalt bekommt `padding` + `consumeWindowInsets` + `imePadding`, damit Edge-to-Edge (targetSdk 35) und Tastatur korrekt funktionieren.
+- `App()`: `Scaffold` mit `NavigationBar` (7 Tabs, Beschriftung in fester Größe, weil sie sonst auf schmalen Handys nicht nebeneinander passt). Der Inhalt bekommt `padding` + `consumeWindowInsets` + `imePadding`, damit Edge-to-Edge (targetSdk 35) und Tastatur korrekt funktionieren.
 - Jeder Tab ist eine Composable-Funktion. Dialoge (`FitnessDialog`, `EventDialog`, `ModelDialog` usw.) nutzen `AlertDialog`, Eingaben mit „Speichern“ über den gemeinsamen Rahmen `EditDialog`, eine Auswahl über `ChoiceDialog`, Rückfragen über `Confirm`.
 - **Heute:** `TodayTab` fasst Termine, Aufgaben, Training und Einkauf zusammen. `EventRow` und `EventDialog` teilt er sich mit dem Kalender.
 - **Rückgängig:** Löschen in der Oberfläche läuft über `delete(text) { … }`, Abhaken wiederkehrender Aufgaben über `check`; `App()` zeigt danach die Snackbar.
 - **Datum und Uhrzeit:** `DateField` und `TimeField` öffnen die Auswahl von Material 3.
 - **Mehrere Listen/Pläne:** `GroupTab` ist der gemeinsame Rahmen für Einkauf und Fitness (auswählen, anlegen, umbenennen, löschen).
+- **Rezepte:** `RecipesTab` wechselt zwischen `RecipeList`, `RecipeView` und `RecipeEditor`. Der Editor füllt den ganzen Tab, speichert aber erst auf Knopfdruck und fragt vor dem Verwerfen.
 - **Notizen:** `NoteGrid` zeigt Karten im Staggered Grid, gruppiert nach `edited` (Heute, Letzte 7 Tage, Älter). `NoteEditor` füllt den ganzen Tab und speichert ohne Knopf: beim Verlassen (`onDispose`, also auch beim Tabwechsel) und bei `ON_STOP`. Lässt sich nicht speichern (Speicher voll), bleibt der Editor mit dem Text offen.
 - **Anlegen/Bearbeiten-Muster:** Der Dialog bekommt ein `JSONObject`. Ohne `id` legt er an, mit `id` bearbeitet er (Hilfsfunktion `upsert`). Geleerte optionale Felder werden als `JSONObject.NULL` übergeben und dadurch entfernt. Hat der Agent den Eintrag inzwischen gelöscht, legt `upsert` ihn neu an. Geschrieben werden nur geänderte Felder, damit nicht verloren geht, was der Agent bei offenem Dialog geändert hat.
 - **Kein Textverlust:** `configChanges` im Manifest verhindert, dass Drehen oder der Wechsel in den Dunkelmodus die Activity neu erzeugt. Ein Tipp neben einen Eingabe-Dialog schließt ihn nicht. Termin- und Aufgaben-Dialog überleben auch, dass Android die App im Hintergrund beendet (`rememberSaveable`). Ein `SaveableStateHolder` in `App()` behält halb Getipptes in Chat und Einkauf beim Tabwechsel. `singleTop` verhindert ein zweites Fenster beim Tipp auf eine Benachrichtigung.
@@ -513,6 +519,10 @@ Keine Speicher- oder Foto-Berechtigung: `MediaStore.Downloads` und der Foto-Pick
 | `CallTest.longWaitsAreFilledButShortOnesAreNot`, `stepsAreNamedInPlainWords` | Ansagen bei langem Warten, keine bei schnellen Antworten |
 | `CallTest.theCallHasItsOwnEffortAndReportsItsSteps` | Eigener Denkaufwand, Tool-Aufrufe werden gemeldet |
 | `CallTest.typedMessagesStayAsTheyWere`, `aDeletedProviderFallsBackToTheChatModel` | Tippen bleibt unverändert, Modellwahl fürs Telefonieren |
+| `RecipeTest.amountsGrowWithTheServings`, `ingredientsJoinWhatIsAlreadyOnTheList` | Mengen umrechnen (Brüche, Bereiche, Tausenderpunkt), Zutaten auf der Einkaufsliste zusammenzählen, Rückgängig |
+| `RecipeTest.theAssistantSavesRecipesInEveryShape` | Zutaten als Liste, Namen oder Text; Unbrauchbares wird abgelehnt; Backup |
+| `AndroidTtsTest.aPersonalityBringsItsOwnVoice`, `theVoiceFitsLanguageAndGenderAndStaysOnThePhone` | Stimme passend zur Persönlichkeit, Auswahl unter den Stimmen von Android |
+| `AndroidTtsTest.androidsVoiceNeedsNoDownload`, `soundOfAnyRateIsPlayedAtTheRightPitch` | Kein Download für Androids Stimme, Umrechnen des Tons |
 | `LanguageTest.everyScreenAndDialogIsEnglish` | Oberfläche auf Englisch: alle Tabs, Menüs und die meisten Dialoge ohne ein deutsches Wort, Wechsel zurück auf Deutsch |
 | `LanguageTest.theAssistantIsToldEverythingInEnglish`, `remindersAreEnglish` | Prompt, Tools, Fehlermeldungen, Ansagen, Widget und Erinnerungen auf Englisch |
 | `LanguageTest.thePhoneDecidesUntilTheUserChooses`, `oldChatsKeepTheirErrorsAndSourcesInBothLanguages` | Vorgabe vom Handy, gespeicherte Wahl, Chats aus der anderen Sprache |

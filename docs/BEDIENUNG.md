@@ -1,6 +1,6 @@
 # Bedienung
 
-Diese Anleitung beschreibt die App aus Nutzersicht: Einrichtung, die sechs Tabs und die Benachrichtigungen.
+Diese Anleitung beschreibt die App aus Nutzersicht: Einrichtung, die sieben Tabs und die Benachrichtigungen.
 
 ## Inhalt
 
@@ -9,6 +9,7 @@ Diese Anleitung beschreibt die App aus Nutzersicht: Einrichtung, die sechs Tabs 
 - [Heute](#heute)
 - [Chat](#chat)
 - [Einkauf](#einkauf)
+- [Rezepte](#rezepte)
 - [Fitness](#fitness)
 - [Kalender](#kalender)
 - [Notizen](#notizen)
@@ -112,7 +113,7 @@ Unter **⚙ → Persönlichkeit** wählst du, wie die KI mit dir redet. Die Wahl
 | Trainer / Trainerin | motivierend, lobt konkret, nennt den nächsten Schritt, weist passend auf Training und offene Aufgaben hin |
 | Kurz und knapp (Mann / Frau) | so wenige Wörter wie möglich, kein Smalltalk; Links, Warnungen und Rückfragen bleiben |
 
-Männliche und weibliche Variante unterscheiden sich nur dort, wo die KI von sich selbst spricht.
+Männliche und weibliche Variante unterscheiden sich dort, wo die KI von sich selbst spricht, und in der Stimme am [Telefon](#telefonieren).
 
 **Modell wählen**
 
@@ -213,7 +214,7 @@ Unter **⚙ → Spracheingabe**:
 
 Du sprichst, die KI antwortet mit einer Stimme, und danach hört sie wieder zu. Sie kann dabei alles, was sie im Chat auch kann.
 
-**Erster Anruf:** Auf den Hörer im Chat tippen. Die App fragt einmal, ob sie die Stimme (**137 MB**) laden darf, dazu das Sprachmodell, falls du noch nie diktiert hast. Danach tippst du noch einmal auf den Hörer.
+**Erster Anruf:** Auf den Hörer im Chat tippen. Die App fragt einmal, ob sie die Stimme (**137 MB**) laden darf (entfällt mit der Sprachausgabe von Android), dazu das Sprachmodell, falls du noch nie diktiert hast. Danach tippst du noch einmal auf den Hörer.
 
 **Im Gespräch**
 
@@ -230,7 +231,8 @@ Du sprichst, die KI antwortet mit einer Stimme, und danach hört sie wieder zu. 
 
 **Einstellen** unter **⚙ → Telefonieren**
 
-- **Stimme:** *Frau* (hell und freundlich) oder *Mann* (tief und lebhaft). Wie die KI redet, stellst du getrennt davon unter **⚙ → Persönlichkeit** ein.
+- **Sprachausgabe:** *Tellday* klingt am natürlichsten und lädt einmalig 137 MB. *Android* nimmt die Sprachausgabe, die schon im Handy steckt, ohne Download. Welche Stimmen es dort gibt, bestimmen Handy und Android-Einstellungen (**Stimmen von Android verwalten**). Tellday nimmt nur Stimmen, die ohne Internet auskommen.
+- **Stimme:** Sie gehört zur Persönlichkeit: Die gute Freundin, die Trainerin und die weibliche kurze Variante sprechen als Frau, die männlichen als Mann. Nur bei *Standard* wählst du selbst zwischen *Frau* (hell und freundlich) und *Mann* (tief und lebhaft). Bei der Sprachausgabe von Android erkennt die App das Geschlecht am Namen der Stimme. Kennt sie ihn nicht, verstellt sie die Tonhöhe.
 - **KI-Modell:** *Wie im Chat* oder ein eigenes nur fürs Telefonieren. Ein schnelles Modell ohne langes Nachdenken verkürzt die Pausen am meisten. 
 - **Denkaufwand:** Weniger Nachdenken heißt kürzere Pausen. *Automatisch* nimmt den Denkaufwand des Chats, bei einem eigenen Modell *Standard*. *Aus* ist am schnellsten, kann aber nicht jedes Modell: Meldet der Anbieter einen Fehler, stelle wieder *Automatisch* ein.
 
@@ -268,6 +270,17 @@ Du kannst mehrere Einkaufslisten anlegen, z. B. Supermarkt und Baumarkt.
 - **Abhaken:** Checkbox links. Erledigte Artikel werden durchgestrichen.
 - **Löschen:** Mülleimer rechts, oder **„Erledigte löschen“** für alle abgehakten der gewählten Liste. Der Knopf erscheint, sobald etwas abgehakt ist.
 - **Bearbeiten:** Artikel antippen, um Name oder Menge zu ändern.
+
+---
+
+## Rezepte
+
+- **Anlegen:** **+** oben rechts. Nur der Name ist Pflicht. Portionen, Minuten, Zutaten (Menge und Name), Zubereitung und Webseite sind optional. Unter den Zutaten steht immer eine leere Zeile für die nächste.
+- **Von der KI:** „Such ein Rezept für Linsencurry und speichere es.“ Auch ein Foto aus dem Kochbuch oder ein Link im Chat geht. Die Webseite steht dann als Quelle unter dem Rezept.
+- **Suchen:** nach Name oder Zutat, z. B. „Linsen“.
+- **Portionen:** Mit **−** und **+** rechnet die App die Mengen um, gerundet wie in der Küche. Gespeichert bleibt das Rezept, wie es war. Mengen ohne Zahl („etwas“) ändern sich nicht. Hat ein Rezept keine Portionen, fehlen die Knöpfe.
+- **Auf die Einkaufsliste:** Haken weg bei dem, was du schon hast, dann auf den Knopf tippen. Hast du mehrere Listen, fragt die App, auf welche. Steht etwas schon offen darauf, wächst nur die Menge (200 g und 300 g werden 500 g), wenn die Einheit dieselbe ist. **Rückgängig** nimmt alles zurück.
+- **Bearbeiten und löschen:** Stift und Mülleimer im geöffneten Rezept.
 
 ---
 
@@ -414,6 +427,7 @@ Der Agent speichert Dateien über das Tool `create_file` im öffentlichen Ordner
 | „Spracheingabe: Modell beschädigt (Prüfsumme)“ | Download abgebrochen oder verändert | erneut tippen, der Download startet neu |
 | App schließt sich beim Erkennen | Zu wenig Arbeitsspeicher für das Sprachmodell | unter **⚙ → Spracheingabe** ein kleineres wählen |
 | „Spracheingabe: Mikrofon ist gesperrt oder wird von einer anderen App benutzt“ | z. B. ein Anruf, oder das Mikrofon ist in den Schnelleinstellungen gesperrt | Anruf oder andere App beenden, Sperre aufheben |
+| „Telefonat beendet: Android hat keine … Stimme“ | In Android ist für die Sprache der App keine Stimme installiert | **⚙ → Telefonieren → Stimmen von Android verwalten**, dort eine laden, oder *Tellday* wählen |
 | „Telefonat beendet: Ein anderer Anruf läuft“ | Eine andere App hält den Ton fest | Anruf dort beenden |
 | Im Telefonat endet dein Satz nicht | Musik, Fernseher oder Stimmen im Raum: Die App hört keine Pause | in die Mitte tippen, wenn du fertig bist |
 | „Das hat leider nicht geklappt.“ | Die KI hat einen Fehler gemeldet, er steht darunter und danach im Chat | siehe `Fehler: …` oben |

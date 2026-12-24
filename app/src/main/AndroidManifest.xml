@@ -11,6 +11,13 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
 
+    <!-- Sonst sieht die App die Sprachausgabe des Handys nicht -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
+
     <!-- usesCleartextTraffic: erlaubt lokale LLM-Server per http:// (z. B. Ollama im LAN) -->
     <application
         android:label="Tellday"

@@ -78,9 +78,12 @@ private fun ordinal(n: String, before: String): String {
  * shortcut: kennt nur gängige Schreibweisen, keine Brüche, römischen Zahlen oder Fälle („einem“); bei Bedarf ergänzen
  */
 fun speakable(text: String): String {
-    val plain = text.replace(Regex("""\[([^\]]+)]\([^)]*\)"""), "$1").replace(Regex("""https?://\S+"""), "").replace(Regex("""(?m)^\s*([-*+•]|#{1,6})\s+"""), "").replace(Regex("""[*_`#]"""), "")
+    val plain = unmarked(text)
     return (if (Language.current == Language.EN) english(plain) else german(plain)).replace(Regex("""\s+"""), " ").trim()
 }
+
+/** Ohne Markdown und Adressen. Der Sprachausgabe von Android reicht das, Zahlen und Abkürzungen liest sie selbst. */
+fun unmarked(text: String): String = text.replace(Regex("""\[([^\]]+)]\([^)]*\)"""), "$1").replace(Regex("""https?://\S+"""), "").replace(Regex("""(?m)^\s*([-*+•]|#{1,6})\s+"""), "").replace(Regex("""[*_`#]"""), "")
 
 private fun german(text: String): String {
     var s = text

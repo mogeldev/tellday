@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.BitmapFactory
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.vectorResource
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -36,6 +37,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.staggeredgrid.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -83,6 +85,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -167,7 +170,7 @@ private fun <T> ChoiceDialog(title: String, text: String, options: List<T>, sele
     title = { Text(title) },
     text = {
         Column(Modifier.verticalScroll(rememberScrollState())) {
-            Text(text)
+            if (text.isNotEmpty()) Text(text)
             options.forEach { o ->
                 Row(Modifier.fillMaxWidth().selectable(o == selected, role = Role.RadioButton) { onPick(o); onDismiss() }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     RadioButton(o == selected, null)
@@ -196,11 +199,11 @@ fun App() {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val drafts = rememberSaveableStateHolder() // halb Getipptes überlebt den Tabwechsel
     val tabs = listOf<Pair<String, ImageVector>>(
-        tr("Heute", "Today") to Icons.Default.Home, "Chat" to Icons.Default.Face, tr("Einkauf", "Shopping") to Icons.Default.ShoppingCart, "Fitness" to Icons.Default.Favorite,
+        tr("Heute", "Today") to Icons.Default.Home, "Chat" to Icons.Default.Face, tr("Einkauf", "Shopping") to Icons.Default.ShoppingCart, tr("Rezepte", "Recipes") to ImageVector.vectorResource(R.drawable.ic_recipe), "Fitness" to Icons.Default.Favorite,
         tr("Kalender", "Calendar") to Icons.Default.DateRange, tr("Notizen", "Notes") to Icons.Default.Edit,
     )
     val snackbar = remember { SnackbarHostState() }
-    val tabFont = with(LocalDensity.current) { 11.dp.toSp() } // wächst nicht mit der Schriftgröße: Sechs Namen passen sonst nicht nebeneinander
+    val tabFont = with(LocalDensity.current) { 10.dp.toSp() } // wächst nicht mit der Schriftgröße: Sieben Namen passen sonst nicht nebeneinander
     val ctx = LocalContext.current
     // Beim Diktieren und Telefonieren bleibt der Bildschirm an: Sonst liefert Android der App nur noch Stille
     val view = LocalView.current
@@ -222,8 +225,8 @@ fun App() {
     Scaffold(if (calling) Modifier.clearAndSetSemantics {} else Modifier, contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout), snackbarHost = { SnackbarHost(snackbar, Modifier.imePadding().padding(bottom = snackbarSpace)) }, bottomBar = {
         NavigationBar {
             tabs.forEachIndexed { i, (label, icon) ->
-                NavigationBarItem(i == tab, { tab = i }, { Icon(icon, null) }, label = { Text(label, maxLines = 1, softWrap = false, fontSize = tabFont, letterSpacing = 0.sp) },
-                    // ohne Pille: Sechs Tabs sind schmaler als sie, sie wäre abgeschnitten
+                NavigationBarItem(i == tab, { tab = i }, { Icon(icon, null) }, label = { Text(label, Modifier.wrapContentWidth(unbounded = true), maxLines = 1, softWrap = false, fontSize = tabFont, letterSpacing = 0.sp) },
+                    // ohne Pille: Sieben Tabs sind schmaler als sie, sie wäre abgeschnitten
                     colors = NavigationBarItemDefaults.colors(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.primary, Color.Transparent))
             }
         }
@@ -233,8 +236,9 @@ fun App() {
                 0 -> TodayTab { tab = it }
                 1 -> drafts.SaveableStateProvider(1) { ChatTab() }
                 2 -> drafts.SaveableStateProvider(2) { ShoppingTab() }
-                3 -> FitnessTab()
-                4 -> CalendarTab()
+                3 -> drafts.SaveableStateProvider(3) { RecipesTab() }
+                4 -> FitnessTab()
+                5 -> CalendarTab()
                 else -> NotesTab()
             }
         }
@@ -286,7 +290,7 @@ private fun SettingsMenu(onProvidersClosed: () -> Unit = {}) {
         Language.choose(ctx, it)
         (ctx as? Activity)?.recreate() // zeichnet alles neu, auch die Datumsauswahl
     }
-    if (persona) ChoiceDialog(tr("Persönlichkeit", "Personality"), tr("So redet die KI in allen Chats. Was sie tut und darf, bleibt gleich.", "This is how the AI talks in all chats. What it does and may do stays the same."), Persona.entries, Agent.persona, Persona::title, { persona = false }, Persona::note) { Agent.choosePersona(ctx, it) }
+    if (persona) ChoiceDialog(tr("Persönlichkeit", "Personality"), tr("So redet die KI in allen Chats. Am Telefon spricht sie passend als Mann oder Frau. Was sie tut und darf, bleibt gleich.", "This is how the AI talks in all chats. In calls it speaks with a matching man's or woman's voice. What it does and may do stays the same."), Persona.entries, Agent.persona, Persona::title, { persona = false }, Persona::note) { Agent.choosePersona(ctx, it) }
 }
 
 @Composable
@@ -634,11 +638,22 @@ private fun SpeechDialog(onDismiss: () -> Unit) {
     risky?.let { m -> Confirm(tr("${m.title} trotzdem verwenden?", "Use ${m.title} anyway?"), m.problem(phone, m.path(ctx).exists()).orEmpty(), { risky = null }, tr("Trotzdem verwenden", "Use anyway")) { select(m) } }
 }
 
+@Composable
+private fun RadioRow(title: String, note: String, selected: Boolean, onClick: () -> Unit) =
+    Row(Modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton, onClick = onClick).padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        RadioButton(selected, null)
+        Column(Modifier.padding(start = 12.dp)) {
+            Text(title)
+            if (note.isNotEmpty()) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+
 /** Stimme und Modell fürs Telefonieren. */
 @Composable
 private fun CallDialog(onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     var voice by remember { mutableStateOf(Tts.voice(ctx)) }
+    var engine by remember { mutableStateOf(Tts.engine(ctx)) }
     var picking by remember { mutableStateOf(false) }
     var thinking by remember { mutableStateOf(false) }
     val own = Agent.callModel?.takeIf { Agent.provider(it) != null }
@@ -648,16 +663,16 @@ private fun CallDialog(onDismiss: () -> Unit) {
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(tr("Der Hörer im Chat startet ein Gespräch. Wie die KI redet, stellst du unter Persönlichkeit ein.", "The phone icon in the chat starts a call. You can set how the AI talks under Personality."))
+                Text(tr("Sprachausgabe", "Speech output"), Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleSmall)
+                CallEngine.entries.forEach { e -> RadioRow(e.title, e.note, e == engine) { Tts.choose(ctx, e); engine = e } }
+                if (engine == CallEngine.ANDROID) TextButton({
+                    runCatching { ctx.startActivity(Intent("com.android.settings.TTS_SETTINGS")) }.onFailure { Toast.makeText(ctx, tr("Diese Einstellung gibt es auf deinem Handy nicht", "Your phone does not have this setting"), Toast.LENGTH_SHORT).show() }
+                }) { Text(tr("Stimmen von Android verwalten", "Manage Android's voices")) }
                 Text(tr("Stimme", "Voice"), Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleSmall)
-                CallVoice.entries.forEach { v ->
-                    Row(Modifier.fillMaxWidth().selectable(v == voice, role = Role.RadioButton) { Tts.choose(ctx, v); voice = v }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(v == voice, null)
-                        Column(Modifier.padding(start = 12.dp)) {
-                            Text(v.title)
-                            Text(v.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
+                // Eine Persönlichkeit als Mann oder Frau hat ihre eigene Stimme
+                val persona = Agent.persona
+                if (persona.voice == null) CallVoice.entries.forEach { v -> RadioRow(v.title, if (engine == CallEngine.TELLDAY) v.note else "", v == voice) { Tts.choose(ctx, v); voice = v } }
+                else Text(tr("${persona.voice.title}, passend zur Persönlichkeit „${persona.title}“. Mit der Persönlichkeit Standard kannst du die Stimme frei wählen.", "${persona.voice.title}, matching the personality “${persona.title}”. With the Standard personality you can choose the voice freely."), Modifier.padding(vertical = 8.dp))
                 Text(tr("KI-Modell", "AI model"), Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleSmall)
                 ModelRow(tr("Wie im Chat", "Same as in the chat"), "", own == null) { Agent.chooseCallModel(ctx, null) }
                 ModelRow(own?.id ?: tr("Eigenes Modell wählen", "Choose a separate model"), if (own == null) tr("Ein schnelles Modell ohne langes Nachdenken verkürzt die Pausen", "A fast model that does not think for long shortens the pauses") else "${Agent.provider(own)?.name} · " + tr("Antippen zum Ändern", "Tap to change"), own != null) { picking = true }
@@ -818,7 +833,7 @@ private fun BackupDialog(onDismiss: () -> Unit) {
     found?.let { b ->
         val entries = b.items.length().let { if (it == 1) tr("einem Eintrag", "one entry") else tr("$it Einträgen", "$it entries") }
         val chats = b.chats.size.let { if (it == 1) tr("einem Chat", "one chat") else tr("$it Chats", "$it chats") }
-        Confirm(tr("Backup einlesen?", "Restore backup?"), tr("Backup vom ${b.created.format(DAY)}, ${b.created.format(CLOCK)}, mit $entries und $chats. Es ersetzt alle Listen, Termine, Aufgaben, Pläne, Notizen und das Gedächtnis in der App. Chats kommen dazu.", "Backup from ${b.created.format(DAY)}, ${b.created.format(CLOCK)}, with $entries and $chats. It replaces all lists, events, tasks, plans, notes and the memory in the app. Chats are added."), { found = null }, tr("Ersetzen", "Replace")) {
+        Confirm(tr("Backup einlesen?", "Restore backup?"), tr("Backup vom ${b.created.format(DAY)}, ${b.created.format(CLOCK)}, mit $entries und $chats. Es ersetzt alle Listen, Termine, Aufgaben, Pläne, Rezepte, Notizen und das Gedächtnis in der App. Chats kommen dazu.", "Backup from ${b.created.format(DAY)}, ${b.created.format(CLOCK)}, with $entries and $chats. It replaces all lists, events, tasks, plans, recipes, notes and the memory in the app. Chats are added."), { found = null }, tr("Ersetzen", "Replace")) {
             try {
                 var skipped = 0
                 delete(tr("Backup eingelesen", "Backup restored")) { skipped = Backup.restore(ctx, b) }
@@ -1004,6 +1019,183 @@ private fun ItemDialog(item: JSONObject, onDismiss: () -> Unit) {
     }
 }
 
+// ---------- Rezepte ----------
+
+/** Alle Rezepte, das geöffnete oder das, was gerade bearbeitet wird. */
+@Composable
+private fun RecipesTab() {
+    var opened by rememberSaveable { mutableStateOf<Int?>(null) } // id: Die KI kann das Rezept inzwischen geändert oder gelöscht haben
+    var editing by rememberSaveable(stateSaver = ITEM) { mutableStateOf<JSONObject?>(null) }
+    var query by rememberSaveable { mutableStateOf("") }
+    val list = rememberLazyListState() // hier, damit die Scrollposition das Rezept überlebt
+    val all = watch("recipes")
+    val recipe = all.find { it.getInt("id") == opened }
+    val draft = editing
+    when {
+        draft != null -> key(draft.optInt("id")) { RecipeEditor(draft, { editing = null }) { opened = it; editing = null } }
+        recipe != null -> key(opened) { RecipeView(recipe, { opened = null }) { editing = recipe } }
+        else -> RecipeList(all, list, query, { query = it }, { editing = JSONObject() }) { opened = it }
+    }
+}
+
+@Composable
+private fun RecipeList(all: List<JSONObject>, state: LazyListState, query: String, onQuery: (String) -> Unit, onAdd: () -> Unit, onOpen: (Int) -> Unit) {
+    val words = query.lowercase().split(' ').filter { it.isNotEmpty() }
+    val shown = all.filter { r -> (r.getString("title") + "\n" + ingredients(r).joinToString("\n") { it.first }).lowercase().let { t -> words.all { it in t } } }.sortedBy { it.getString("title").lowercase() }
+    Column {
+        Header(tr("Rezepte", "Recipes")) {
+            IconButton(onAdd) { Icon(Icons.Default.Add, tr("Rezept hinzufügen", "Add recipe")) }
+            SettingsMenu()
+        }
+        if (all.isEmpty()) Text(
+            tr("Noch keine Rezepte. Tippe oben auf + oder bitte die KI im Chat: „Such ein Rezept für Linsencurry und speichere es.“", "No recipes yet. Tap + at the top or ask the AI in the chat: “Find a recipe for lentil curry and save it.”"),
+            Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
+        ) else OutlinedTextField(
+            query, onQuery, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), placeholder = { Text(tr("Rezept oder Zutat suchen", "Search recipe or ingredient")) }, singleLine = true,
+            leadingIcon = { Icon(Icons.Default.Search, null) },
+            trailingIcon = if (query.isEmpty()) null else { { IconButton({ onQuery("") }) { Icon(Icons.Default.Close, tr("Suche leeren", "Clear search")) } } },
+        )
+        if (all.isNotEmpty() && shown.isEmpty()) Text(tr("Kein Rezept gefunden.", "No recipe found."), Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        LazyColumn(Modifier.fillMaxSize(), state, contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(shown, key = { it.getInt("id") }) { r ->
+                Card({ onOpen(r.getInt("id")) }, Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(r.getString("title"), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        val n = ingredients(r).size
+                        val facts = listOfNotNull(
+                            r.optInt("servings").takeIf { it > 0 }?.let(::servingsText), r.optInt("minutes").takeIf { it > 0 }?.let { "$it min" },
+                            if (n == 0) null else if (n == 1) tr("1 Zutat", "1 ingredient") else tr("$n Zutaten", "$n ingredients"),
+                        )
+                        if (facts.isNotEmpty()) Text(facts.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun servingsText(n: Int) = if (n == 1) tr("1 Portion", "1 serving") else tr("$n Portionen", "$n servings")
+
+/** Ein Rezept zum Kochen: Portionen umrechnen, Zutaten auf die Einkaufsliste setzen. */
+@Composable
+private fun RecipeView(recipe: JSONObject, onClose: () -> Unit, onEdit: () -> Unit) {
+    val ctx = LocalContext.current
+    val browser = LocalUriHandler.current
+    val base = recipe.optInt("servings")
+    var servings by rememberSaveable(base) { mutableIntStateOf(base) }
+    val factor = if (base > 0) servings.toDouble() / base else 1.0
+    val all = ingredients(recipe)
+    var have by rememberSaveable(all.toString()) { mutableStateOf(listOf<Int>()) } // Stellen der Zutaten, die schon da sind
+    val wanted = all.filterIndexed { i, _ -> i !in have }.map { (name, qty) -> name to scaled(qty, factor) }
+    var choosing by remember { mutableStateOf(false) }
+    val lists = watch("lists")
+    fun shopOn(list: JSONObject?) {
+        val changes = mutableListOf<Change>()
+        val id = Store.record(changes) { shop(wanted, list?.getInt("id")) }
+        Agent.prefs(ctx).edit().putInt("list", id).apply() // der Einkauf-Tab zeigt gleich diese Liste
+        if (changes.isEmpty()) Toast.makeText(ctx, tr("Steht schon alles auf der Liste", "Everything is already on the list"), Toast.LENGTH_SHORT).show()
+        else deleted = (if (wanted.size == 1) tr("Eine Zutat auf der Einkaufsliste", "One ingredient on the shopping list") else tr("${wanted.size} Zutaten auf der Einkaufsliste", "${wanted.size} ingredients on the shopping list")) to changes
+    }
+    BackHandler(onBack = onClose)
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Alle Rezepte", "All recipes")) }
+            Spacer(Modifier.weight(1f))
+            IconButton(onEdit) { Icon(Icons.Default.Edit, tr("Bearbeiten", "Edit")) }
+            IconButton({ delete(tr("Rezept gelöscht", "Recipe deleted")) { Store.remove("recipes", recipe.getInt("id")) }; onClose() }) { Icon(Icons.Default.Delete, tr("Löschen", "Delete")) }
+        }
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
+            Text(recipe.getString("title"), style = MaterialTheme.typography.headlineSmall)
+            recipe.optInt("minutes").takeIf { it > 0 }?.let { Text("$it min", Modifier.padding(top = 4.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            if (base > 0) Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                FilledTonalButton({ servings-- }, enabled = servings > 1) { Text("−", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { contentDescription = tr("Eine Portion weniger", "One serving less") }) }
+                Text(servingsText(servings), Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.titleMedium)
+                FilledTonalButton({ servings++ }, enabled = servings < 100) { Text("+", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { contentDescription = tr("Eine Portion mehr", "One serving more") }) }
+            }
+            if (all.isNotEmpty()) {
+                Text(tr("Zutaten", "Ingredients"), Modifier.padding(top = 20.dp), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                Text(tr("Nimm den Haken weg bei dem, was du schon hast.", "Untick what you already have."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                all.forEachIndexed { i, (name, qty) ->
+                    val on = i !in have
+                    Row(Modifier.fillMaxWidth().toggleable(on, role = Role.Checkbox) { have = if (on) have + i else have - i }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(on, null)
+                        Text(scaled(qty, factor), Modifier.padding(start = 12.dp).width(88.dp), fontWeight = FontWeight.SemiBold)
+                        Text(name, Modifier.weight(1f).padding(start = 8.dp))
+                    }
+                }
+                Button({ if (lists.size > 1) choosing = true else shopOn(lists.firstOrNull()) }, Modifier.fillMaxWidth().padding(top = 8.dp), enabled = wanted.isNotEmpty()) {
+                    Icon(Icons.Default.ShoppingCart, null)
+                    Text(tr("Auf die Einkaufsliste", "Add to shopping list"), Modifier.padding(start = 8.dp))
+                }
+            }
+            recipe.optString("steps").takeIf { it.isNotBlank() }?.let { steps ->
+                Text(tr("Zubereitung", "Method"), Modifier.padding(top = 20.dp, bottom = 4.dp), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                SelectionContainer { Text(remember(steps) { markdown(steps) }, style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 26.sp)) }
+            }
+            // Nur Webseiten: Was die KI hier einträgt, soll keine andere App starten
+            recipe.optString("source").takeIf { it.startsWith("https://") || it.startsWith("http://") }?.let { url ->
+                TextButton({ runCatching { browser.openUri(url) }.onFailure { Toast.makeText(ctx, tr("Kein Browser gefunden", "No browser found"), Toast.LENGTH_SHORT).show() } }, Modifier.padding(top = 12.dp)) {
+                    Text(tr("Quelle: ", "Source: ") + Agent.hostName(url).removePrefix("www."))
+                }
+            }
+        }
+    }
+    if (choosing) ChoiceDialog(
+        tr("Auf welche Liste?", "Which list?"), "", lists, selectedGroup(ctx, "lists", "list") ?: lists.first(), { it.getString("name") }, { choosing = false },
+    ) { shopOn(it) }
+}
+
+/** Rezept anlegen oder ändern, über den ganzen Tab: Im Dialog wäre für die Zubereitung kein Platz. [onSaved] bekommt die id. */
+@Composable
+private fun RecipeEditor(recipe: JSONObject, onClose: () -> Unit, onSaved: (Int) -> Unit) {
+    val ctx = LocalContext.current
+    var title by rememberSaveable { mutableStateOf(recipe.optString("title")) }
+    var servings by rememberSaveable { mutableStateOf(if (recipe.has("id")) intText(recipe, "servings") else "4") }
+    var minutes by rememberSaveable { mutableStateOf(intText(recipe, "minutes")) }
+    var rows by rememberSaveable { mutableStateOf(ingredients(recipe) + ("" to "")) } // unten immer eine leere Zeile
+    var steps by rememberSaveable { mutableStateOf(recipe.optString("steps")) }
+    var source by rememberSaveable { mutableStateOf(recipe.optString("source")) }
+    var discarding by remember { mutableStateOf(false) }
+    fun count(text: String) = text.trim().toIntOrNull()?.takeIf { it in 1..10_000 }
+    val servingsOk = servings.isBlank() || count(servings) != null
+    val minutesOk = minutes.isBlank() || count(minutes) != null
+    val fields = JSONObject().put("title", title.trim()).put("servings", count(servings) ?: JSONObject.NULL).put("minutes", count(minutes) ?: JSONObject.NULL)
+        .put("ingredients", ingredientsJson(rows)).put("steps", steps.trim().ifEmpty { JSONObject.NULL }).put("source", source.trim().ifEmpty { JSONObject.NULL })
+    val start = rememberSaveable { fields.toString() }
+    val close = { if (fields.toString() == start) onClose() else discarding = true }
+    fun row(i: Int, name: String, qty: String) { rows = rows.toMutableList().apply { set(i, name to qty); if (last() != "" to "") add("" to "") } }
+    BackHandler(onBack = close)
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(close) { Icon(Icons.Default.Close, tr("Abbrechen", "Cancel")) }
+            Text(if (recipe.has("id")) tr("Rezept bearbeiten", "Edit recipe") else tr("Neues Rezept", "New recipe"), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            TextButton({
+                try { onSaved(upsert("recipes", recipe, fields).getInt("id")) }
+                catch (e: Exception) { Toast.makeText(ctx, tr("Rezept nicht gespeichert: ${e.message}", "Recipe not saved: ${e.message}"), Toast.LENGTH_LONG).show() }
+            }, enabled = title.isNotBlank() && servingsOk && minutesOk) { Text(tr("Speichern", "Save")) }
+        }
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val num = KeyboardOptions(keyboardType = KeyboardType.Number)
+            OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(servings, { servings = it }, Modifier.weight(1f), label = { Text(tr("Portionen", "Servings")) }, isError = !servingsOk, keyboardOptions = num, singleLine = true)
+                OutlinedTextField(minutes, { minutes = it }, Modifier.weight(1f), label = { Text(tr("Minuten", "Minutes")) }, isError = !minutesOk, keyboardOptions = num, singleLine = true)
+            }
+            Text(tr("Zutaten", "Ingredients"), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+            rows.forEachIndexed { i, (name, qty) ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(qty, { row(i, name, it) }, Modifier.weight(3f), placeholder = { Text(tr("Menge", "Amount"), maxLines = 1, softWrap = false) }, singleLine = true)
+                    OutlinedTextField(name, { row(i, it, qty) }, Modifier.weight(5f).padding(start = 8.dp), placeholder = { Text(tr("Zutat", "Ingredient")) }, isError = name.isBlank() && qty.isNotBlank(), singleLine = true)
+                    IconButton({ rows = rows.filterIndexed { n, _ -> n != i } }, enabled = i < rows.lastIndex) { Icon(Icons.Default.Close, tr("Zutat entfernen", "Remove ingredient")) }
+                }
+            }
+            OutlinedTextField(steps, { steps = it }, Modifier.fillMaxWidth().padding(top = 8.dp), label = { Text(tr("Zubereitung", "Method")) }, minLines = 5)
+            OutlinedTextField(source, { source = it }, Modifier.fillMaxWidth(), label = { Text(tr("Webseite (optional)", "Web page (optional)")) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+        }
+    }
+    if (discarding) Confirm(tr("Änderungen verwerfen?", "Discard changes?"), tr("Was du hier eingegeben hast, geht verloren.", "What you entered here will be lost."), { discarding = false }, tr("Verwerfen", "Discard"), onClose)
+}
+
 // ---------- Fitness ----------
 
 /** Mehrere Trainingspläne, jeder mit Montag bis Sonntag. */
@@ -1163,7 +1355,7 @@ private fun TodayTab(open: (Int) -> Unit) {
             }
             if (exercises.isNotEmpty()) {
                 item { Section(tr("Training", "Workout")) }
-                item { LinkRow(if (exercises.size == 1) tr("Eine Übung", "One exercise") else tr("${exercises.size} Übungen", "${exercises.size} exercises"), exercises.joinToString { it.getString("exercise") }) { open(3) } }
+                item { LinkRow(if (exercises.size == 1) tr("Eine Übung", "One exercise") else tr("${exercises.size} Übungen", "${exercises.size} exercises"), exercises.joinToString { it.getString("exercise") }) { open(4) } }
             }
             if (shopping.isNotEmpty()) {
                 item { Section(tr("Einkauf", "Shopping")) }
