@@ -33,20 +33,21 @@ interface ModelFile {
 }
 
 /** Sprachmodelle zur Auswahl. [ramMb]: so viel Arbeitsspeicher muss das Handy haben (wie Android ihn meldet, also etwas unter der Werbeangabe). */
-enum class SpeechModel(override val title: String, val note: String, repo: String, rev: String, override val file: String, override val sizeMb: Int, val ramMb: Int, override val sha256: String) : ModelFile {
-    BASE("Whisper base", "schnell, macht mehr Fehler", "whisper-base", "42fcd2077de47c36d779309e0e91b76ec620f56d", "whisper-base-Q8_0.gguf", 85, 1500, "81c069428bc8a24551a8169cf31cf09bcfd9d4cf50389ae281323c9aa9648c81"),
-    SMALL("Whisper small", "genauer, aber langsamer", "whisper-small", "4afdc7942ecf1997f359deae48a63506b062eac4", "whisper-small-Q8_0.gguf", 270, 2500, "9b9c8811bbcc82a7766f0fb0925614bdacb0923b2cc630daeac17108b655b860"),
-    MEDIUM("Whisper medium", "noch genauer, aber sehr langsam", "whisper-medium", "60cfb00405a9a5bb85ee347ef93b68df7a311dc5", "whisper-medium-Q4_K_M.gguf", 504, 3500, "6c9cad9c41d1fa0fcc624898f7ee3485b66127627878081a5655c6f6f3ce20ab"),
-    PARAKEET("Parakeet v3", "am genauesten, braucht viel Speicher", "parakeet-tdt-0.6b-v3", "d8d8c32cb2017c57e5307767343e97870f8a7f53", "parakeet-tdt-0.6b-v3-Q4_K_M.gguf", 485, 5000, "b68557be1e3c40207fd7c4bd9d63f1d3316b963f15325bfb0cc16a8bb0ffd181");
+enum class SpeechModel(override val title: String, private val de: String, private val en: String, repo: String, rev: String, override val file: String, override val sizeMb: Int, val ramMb: Int, override val sha256: String) : ModelFile {
+    BASE("Whisper base", "schnell, macht mehr Fehler", "fast, makes more mistakes", "whisper-base", "42fcd2077de47c36d779309e0e91b76ec620f56d", "whisper-base-Q8_0.gguf", 85, 1500, "81c069428bc8a24551a8169cf31cf09bcfd9d4cf50389ae281323c9aa9648c81"),
+    SMALL("Whisper small", "genauer, aber langsamer", "more accurate, but slower", "whisper-small", "4afdc7942ecf1997f359deae48a63506b062eac4", "whisper-small-Q8_0.gguf", 270, 2500, "9b9c8811bbcc82a7766f0fb0925614bdacb0923b2cc630daeac17108b655b860"),
+    MEDIUM("Whisper medium", "noch genauer, aber sehr langsam", "even more accurate, but very slow", "whisper-medium", "60cfb00405a9a5bb85ee347ef93b68df7a311dc5", "whisper-medium-Q4_K_M.gguf", 504, 3500, "6c9cad9c41d1fa0fcc624898f7ee3485b66127627878081a5655c6f6f3ce20ab"),
+    PARAKEET("Parakeet v3", "am genauesten, braucht viel Speicher", "most accurate, needs a lot of memory", "parakeet-tdt-0.6b-v3", "d8d8c32cb2017c57e5307767343e97870f8a7f53", "parakeet-tdt-0.6b-v3-Q4_K_M.gguf", 485, 5000, "b68557be1e3c40207fd7c4bd9d63f1d3316b963f15325bfb0cc16a8bb0ffd181");
 
+    val note get() = tr(de, en)
     // Fester Commit statt "main": Eine neue Datei beim Anbieter bräche sonst die Prüfsumme
     override val url = "https://huggingface.co/handy-computer/$repo-gguf/resolve/$rev/$file"
 
     /** Warum das Modell auf diesem Handy nicht (gut) läuft; null: passt. */
     fun problem(p: Phone, downloaded: Boolean): String? = when {
-        p.ramMb < ramMb -> "Zu wenig Arbeitsspeicher: Die App kann beim Erkennen abstürzen."
-        !downloaded && p.freeMb < sizeMb + 200 -> "Zu wenig freier Speicherplatz für den Download."
-        p.oldCpu && this != BASE -> "Älterer Prozessor: Das Erkennen kann sehr lange dauern."
+        p.ramMb < ramMb -> tr("Zu wenig Arbeitsspeicher: Die App kann beim Erkennen abstürzen.", "Not enough memory: the app may crash while recognizing speech.")
+        !downloaded && p.freeMb < sizeMb + 200 -> tr("Zu wenig freier Speicherplatz für den Download.", "Not enough free storage for the download.")
+        p.oldCpu && this != BASE -> tr("Älterer Prozessor: Das Erkennen kann sehr lange dauern.", "Older processor: recognizing speech can take very long.")
         else -> null
     }
 }
@@ -63,7 +64,7 @@ data class Phone(val ramMb: Long, val freeMb: Long, val cores: Int, val oldCpu: 
 }
 
 /**
- * Offline-Spracheingabe (Deutsch/Englisch) mit transcribe.cpp und einem wählbaren [SpeechModel].
+ * Offline-Spracheingabe in der Sprache der App mit transcribe.cpp und einem wählbaren [SpeechModel].
  * Das Modell wird beim ersten Gebrauch geladen und per SHA-256 geprüft.
  */
 object Voice {
@@ -97,27 +98,27 @@ object Voice {
         if (recording) { recording = false; return }
         if (status != null) { cancelDownload(); return } // lädt oder erkennt gerade
         val app = ctx.applicationContext
-        status = "Bitte warten…" // sofort setzen: sperrt zweiten Tipp während Verbindungsaufbau
+        status = tr("Bitte warten…", "Please wait…") // sofort setzen: sperrt zweiten Tipp während Verbindungsaufbau
         WorkService.begin(app)
         scope.launch {
             try {
                 val model = model(app)
-                if (withContext(Dispatchers.IO) { ensureModel(app, model, " – zum Abbrechen erneut tippen") }) {
+                if (withContext(Dispatchers.IO) { ensureModel(app, model, tr(" – zum Abbrechen erneut tippen", " – tap again to cancel")) }) {
                     // Der Download dauert Minuten: nicht ungefragt aufnehmen
-                    Toast.makeText(app, "Sprachmodell geladen. Tippe zum Diktieren auf das Mikrofon.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(app, tr("Sprachmodell geladen. Tippe zum Diktieren auf das Mikrofon.", "Speech model downloaded. Tap the microphone to dictate."), Toast.LENGTH_LONG).show()
                     return@launch
                 }
                 recording = true
-                status = "Aufnahme läuft – zum Beenden erneut tippen"
+                status = tr("Aufnahme läuft – zum Beenden erneut tippen", "Recording – tap again to finish")
                 val pcm = withContext(Dispatchers.IO) { record() }
                 if (pcm.size < RATE / 2) return@launch // unter 0,5 s: versehentlich getippt
                 // Anruf oder Mikrofonsperre: Android liefert lauter Nullen statt eines Fehlers
-                if (pcm.all { it == 0f }) throw IOException("Mikrofon ist gesperrt oder wird von einer anderen App benutzt")
-                status = "Erkenne Sprache…"
+                if (pcm.all { it == 0f }) throw IOException(tr("Mikrofon ist gesperrt oder wird von einer anderen App benutzt", "The microphone is blocked or in use by another app"))
+                status = tr("Erkenne Sprache…", "Recognizing speech…")
                 val heard = withContext(Dispatchers.Default) { recognize(app, model, pcm) }
                 text = "$text $heard".trim()
             } catch (e: Exception) {
-                Toast.makeText(app, "Spracheingabe: ${e.message}", Toast.LENGTH_LONG).show()
+                Toast.makeText(app, tr("Spracheingabe: ${e.message}", "Voice input: ${e.message}"), Toast.LENGTH_LONG).show()
             } finally {
                 recording = false
                 status = null
@@ -154,7 +155,8 @@ object Voice {
     fun recognize(ctx: Context, model: SpeechModel, pcm: FloatArray): String {
         open(ctx, model)
         if (pcm.isEmpty()) return ""
-        return String(nativeRun(session, pcm, "de,en"), Charsets.UTF_8).trim()
+        // Deutsch: Whisper wählt zwischen beiden, englische Sätze kommen dort vor. Parakeet erkennt die Sprache immer selbst
+        return String(nativeRun(session, pcm, tr("de,en", "en")), Charsets.UTF_8).trim()
     }
 
     /** true, wenn das Modell erst geladen werden musste. [hint] steht hinter dem Fortschritt in [status]. */
@@ -164,7 +166,7 @@ object Voice {
         if (f.exists()) return false
         val tmp = File(f.path + ".part")
         try { download(model, tmp, hint) } catch (e: Exception) { tmp.delete(); throw e } // bis zu 500 MB nicht liegen lassen
-        if (!tmp.renameTo(f)) throw IOException("Modell konnte nicht gespeichert werden")
+        if (!tmp.renameTo(f)) throw IOException(tr("Modell konnte nicht gespeichert werden", "The model could not be saved"))
         return true
     }
 
@@ -172,7 +174,7 @@ object Voice {
         val c = URL(model.url).openConnection() as HttpURLConnection
         c.connectTimeout = 20_000
         c.readTimeout = 60_000
-        if (c.responseCode != 200) throw IOException("Modell-Download: HTTP ${c.responseCode}")
+        if (c.responseCode != 200) throw IOException(tr("Modell-Download: HTTP ${c.responseCode}", "Model download: HTTP ${c.responseCode}"))
         val total = c.contentLengthLong.coerceAtLeast(1)
         val md = MessageDigest.getInstance("SHA-256")
         var done = 0L
@@ -181,18 +183,18 @@ object Voice {
             tmp.outputStream().use { out ->
                 val buf = ByteArray(64 * 1024)
                 while (true) {
-                    if (cancel) { c.disconnect(); throw IOException("Download abgebrochen") }
+                    if (cancel) { c.disconnect(); throw IOException(tr("Download abgebrochen", "Download cancelled")) }
                     val r = input.read(buf)
                     if (r < 0) break
                     out.write(buf, 0, r)
                     md.update(buf, 0, r)
                     done += r
-                    status = "Lade ${model.title} (${total / 1_000_000} MB) … ${done * 100 / total} %$hint"
+                    status = tr("Lade ${model.title} (${total / 1_000_000} MB) … ${done * 100 / total} %$hint", "Downloading ${model.title} (${total / 1_000_000} MB) … ${done * 100 / total}%$hint")
                 }
             }
         }
         // Prüfsumme schützt den nativen Parser vor manipulierten oder abgeschnittenen Dateien
-        if (hex(md.digest()) != model.sha256) throw IOException("Modell beschädigt (Prüfsumme), bitte erneut versuchen")
+        if (hex(md.digest()) != model.sha256) throw IOException(tr("Modell beschädigt (Prüfsumme), bitte erneut versuchen", "Model damaged (checksum), please try again"))
     }
 
     private fun record(): FloatArray {
@@ -215,13 +217,13 @@ object Voice {
             MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_FLOAT, maxOf(min, RATE * 4),
         )
-        if (rec.state != AudioRecord.STATE_INITIALIZED) { rec.release(); throw IOException("Mikrofon nicht verfügbar") }
+        if (rec.state != AudioRecord.STATE_INITIALIZED) { rec.release(); throw IOException(tr("Mikrofon nicht verfügbar", "Microphone not available")) }
         rec.startRecording()
         try {
             do {
                 val block = FloatArray(size)
                 val r = rec.read(block, 0, size, AudioRecord.READ_BLOCKING)
-                if (r < 0) throw IOException("Aufnahmefehler $r")
+                if (r < 0) throw IOException(tr("Aufnahmefehler $r", "Recording error $r"))
             } while (onBlock(block))
         } finally {
             rec.stop()

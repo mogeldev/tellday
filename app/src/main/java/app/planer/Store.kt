@@ -7,21 +7,24 @@ import androidx.compose.runtime.mutableIntStateOf
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
+import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
 
 /** Wiederholung eines Termins oder einer Aufgabe, im Feld "repeat" als [key]. */
-enum class Repeat(val title: String, val step: Long, val unit: ChronoUnit) {
-    DAILY("Täglich", 1, ChronoUnit.DAYS),
-    WEEKLY("Wöchentlich", 1, ChronoUnit.WEEKS),
-    BIWEEKLY("Alle 2 Wochen", 2, ChronoUnit.WEEKS),
-    MONTHLY("Monatlich", 1, ChronoUnit.MONTHS),
-    QUARTERLY("Alle 3 Monate", 3, ChronoUnit.MONTHS),
-    YEARLY("Jährlich", 1, ChronoUnit.YEARS);
+enum class Repeat(private val de: String, private val en: String, val step: Long, val unit: ChronoUnit) {
+    DAILY("Täglich", "Daily", 1, ChronoUnit.DAYS),
+    WEEKLY("Wöchentlich", "Weekly", 1, ChronoUnit.WEEKS),
+    BIWEEKLY("Alle 2 Wochen", "Every 2 weeks", 2, ChronoUnit.WEEKS),
+    MONTHLY("Monatlich", "Monthly", 1, ChronoUnit.MONTHS),
+    QUARTERLY("Alle 3 Monate", "Every 3 months", 3, ChronoUnit.MONTHS),
+    YEARLY("Jährlich", "Yearly", 1, ChronoUnit.YEARS);
 
     val key = name.lowercase()
+    val title get() = tr(de, en)
 
     companion object {
         fun of(e: JSONObject) = entries.find { it.key == e.optString("repeat") }
@@ -37,11 +40,19 @@ class Change(val kind: String, val id: Int, val before: String?, val after: Stri
  */
 object Store {
     val KINDS = listOf("lists", "shopping", "plans", "fitness", "calendar", "tasks", "notes", "memory")
+    /** So stehen die Tage in der Datenbank, in jeder Sprache. Zum Anzeigen: [dayName]. */
     val DAYS = listOf("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")
-    val EXERCISES = listOf(
+    /** Vorschläge in der Sprache der App. Gespeichert wird der Name selbst: Vorhandene Einträge behalten ihn beim Wechsel. */
+    val EXERCISES get() = if (Language.current == Language.EN) EXERCISES_EN else EXERCISES_DE
+    private val EXERCISES_DE = listOf(
         "Kniebeuge", "Kreuzheben", "Bankdrücken", "Schulterdrücken", "Klimmzüge", "Rudern (Langhantel)",
         "Liegestütze", "Dips", "Ausfallschritte", "Beinpresse", "Bizepscurls", "Trizepsdrücken",
         "Plank", "Crunches", "Burpees", "Seilspringen", "Laufen", "Radfahren", "Rudergerät", "Dehnen",
+    )
+    private val EXERCISES_EN = listOf(
+        "Squats", "Deadlift", "Bench press", "Shoulder press", "Pull-ups", "Barbell row",
+        "Push-ups", "Dips", "Lunges", "Leg press", "Biceps curls", "Triceps extensions",
+        "Plank", "Crunches", "Burpees", "Skipping rope", "Running", "Cycling", "Rowing machine", "Stretching",
     )
     private val REQUIRED = mapOf(
         "lists" to listOf("name"),
@@ -55,8 +66,10 @@ object Store {
     )
 
     /** Artikel gehören zu einer Einkaufsliste, Übungen zu einem Trainingsplan: [key] im Eintrag ist die id in [kind]. */
-    private class Group(val kind: String, val key: String, val defaultName: String)
-    private val GROUPS = mapOf("shopping" to Group("lists", "list", "Einkaufsliste"), "fitness" to Group("plans", "plan", "Mein Plan"))
+    private class Group(val kind: String, val key: String, private val de: String, private val en: String) {
+        val defaultName get() = tr(de, en)
+    }
+    private val GROUPS = mapOf("shopping" to Group("lists", "list", "Einkaufsliste", "Shopping list"), "fitness" to Group("plans", "plan", "Mein Plan", "My plan"))
 
     private var db: SQLiteDatabase? = null
 
@@ -88,7 +101,7 @@ object Store {
         }
     }
 
-    private fun db() = db ?: error("Store nicht geladen")
+    private fun db() = db ?: error(tr("Store nicht geladen", "Store not loaded"))
 
     @Synchronized
     fun list(kind: String): List<JSONObject> {
@@ -245,7 +258,7 @@ object Store {
      * Zeilen über 2 MB kann Android nicht mehr lesen (600.000 Zeichen sind höchstens 1,8 MB).
      */
     private fun json(item: JSONObject): String =
-        String(item.toString().toByteArray()).also { require(it.length <= 600_000) { "Eintrag ist zu lang" } }
+        String(item.toString().toByteArray()).also { require(it.length <= 600_000) { tr("Eintrag ist zu lang", "Entry is too long") } }
 
     private fun newGroup(g: Group) = add(g.kind, JSONObject().put("name", g.defaultName))
 
@@ -256,7 +269,7 @@ object Store {
         val g = GROUPS[kind] ?: return
         if (item.has(g.key)) return
         val groups = list(g.kind)
-        require(groups.size <= 1) { "Feld '${g.key}' fehlt, vorhanden: $groups" }
+        require(groups.size <= 1) { tr("Feld '${g.key}' fehlt, vorhanden: $groups", "Field '${g.key}' is missing, available: $groups") }
         item.put(g.key, (groups.firstOrNull() ?: newGroup(g)).getInt("id"))
     }
 
@@ -280,40 +293,40 @@ object Store {
         if (item.has("remind_at")) item.put("remind_at", LocalDateTime.parse(item.getString("remind_at")).plusDays(ChronoUnit.DAYS.between(due, next)).toString())
     }
 
-    private fun checkKind(kind: String) = require(kind in KINDS) { "Unbekannte Liste '$kind', erlaubt: $KINDS" }
+    private fun checkKind(kind: String) = require(kind in KINDS) { tr("Unbekannte Liste '$kind', erlaubt: $KINDS", "Unknown list '$kind', allowed: $KINDS") }
 
     /** [sent]: was davon gerade neu ist. Ältere Versionen erlaubten mehr, solche Einträge müssen sich weiter abhaken lassen. */
     private fun validate(kind: String, item: JSONObject, sent: JSONObject = item) {
-        REQUIRED.getValue(kind).forEach { require(item.optString(it).isNotBlank()) { "Feld '$it' fehlt" } }
-        if (kind == "notes") require(item.optString("title").isNotBlank() || item.optString("text").isNotBlank()) { "Feld 'title' oder 'text' fehlt" }
+        REQUIRED.getValue(kind).forEach { require(item.optString(it).isNotBlank()) { tr("Feld '$it' fehlt", "Field '$it' is missing") } }
+        if (kind == "notes") require(item.optString("title").isNotBlank() || item.optString("text").isNotBlank()) { tr("Feld 'title' oder 'text' fehlt", "Field 'title' or 'text' is missing") }
         if (kind == "calendar") {
-            require(isTime(item.opt("start"))) { "start muss das Format yyyy-MM-ddTHH:mm haben" }
+            require(isTime(item.opt("start"))) { tr("start muss das Format yyyy-MM-ddTHH:mm haben", "start must have the format yyyy-MM-ddTHH:mm") }
             if (item.has("repeat")) requireRepeat(item)
-            if (item.has("until")) require(isDate(item.get("until"))) { "until muss das Format yyyy-MM-dd haben" }
-            if (item.has("skip")) require((item.get("skip") as? JSONArray)?.let { a -> (0 until a.length()).all { isDate(a.get(it)) } } == true) { "skip muss eine Liste von Daten yyyy-MM-dd sein" }
+            if (item.has("until")) require(isDate(item.get("until"))) { tr("until muss das Format yyyy-MM-dd haben", "until must have the format yyyy-MM-dd") }
+            if (item.has("skip")) require((item.get("skip") as? JSONArray)?.let { a -> (0 until a.length()).all { isDate(a.get(it)) } } == true) { tr("skip muss eine Liste von Daten yyyy-MM-dd sein", "skip must be a list of dates yyyy-MM-dd") }
             // sonst läge ein Termin in der Datenbank, den kein Tag anzeigt
-            require(occurrences(item, startOf(item).toLocalDate()).any()) { "Mit diesem until/skip bleibt kein Termin übrig" }
+            require(occurrences(item, startOf(item).toLocalDate()).any()) { tr("Mit diesem until/skip bleibt kein Termin übrig", "With this until/skip no event is left") }
         }
         if (kind == "tasks") {
-            if (item.has("due")) require(isDate(item.get("due"))) { "due muss das Format yyyy-MM-dd haben" }
-            if (item.has("remind_at")) require(isTime(item.get("remind_at"))) { "remind_at muss das Format yyyy-MM-ddTHH:mm haben" }
-            if (item.has("series_start")) require(isDate(item.get("series_start"))) { "series_start muss das Format yyyy-MM-dd haben" }
+            if (item.has("due")) require(isDate(item.get("due"))) { tr("due muss das Format yyyy-MM-dd haben", "due must have the format yyyy-MM-dd") }
+            if (item.has("remind_at")) require(isTime(item.get("remind_at"))) { tr("remind_at muss das Format yyyy-MM-ddTHH:mm haben", "remind_at must have the format yyyy-MM-ddTHH:mm") }
+            if (item.has("series_start")) require(isDate(item.get("series_start"))) { tr("series_start muss das Format yyyy-MM-dd haben", "series_start must have the format yyyy-MM-dd") }
             if (!sent.isNull("repeat")) {
                 requireRepeat(item)
-                require(item.has("due") || item.has("remind_at")) { "Eine Aufgabe mit repeat braucht due, den ersten Tag" }
+                require(item.has("due") || item.has("remind_at")) { tr("Eine Aufgabe mit repeat braucht due, den ersten Tag", "A task with repeat needs due, the first day") }
             }
         }
-        if (item.has("snoozed")) require(isTime(item.get("snoozed"))) { "snoozed muss das Format yyyy-MM-ddTHH:mm haben" }
-        if (kind == "memory") require(item.getString("text").length <= MAX_MEMORY) { "text darf höchstens $MAX_MEMORY Zeichen haben" } // geht mit jeder Anfrage an die KI
+        if (item.has("snoozed")) require(isTime(item.get("snoozed"))) { tr("snoozed muss das Format yyyy-MM-ddTHH:mm haben", "snoozed must have the format yyyy-MM-ddTHH:mm") }
+        if (kind == "memory") require(item.getString("text").length <= MAX_MEMORY) { tr("text darf höchstens $MAX_MEMORY Zeichen haben", "text may have at most $MAX_MEMORY characters") } // geht mit jeder Anfrage an die KI
         // Text wie "8-12" zeigt die Oberfläche sonst als 0 an
         val numbers = listOf("remind_min") + if (kind == "fitness") listOf("sets", "reps", "weight") else emptyList()
-        numbers.forEach { if (item.has(it) && (it == "remind_min" || sent.has(it))) require(item.opt(it) is Number && item.getLong(it) in Int.MIN_VALUE..Int.MAX_VALUE) { "$it muss eine Zahl sein" } }
-        if (kind == "fitness") require(item.getString("day") in DAYS) { "day muss einer von $DAYS sein" }
+        numbers.forEach { if (item.has(it) && (it == "remind_min" || sent.has(it))) require(item.opt(it) is Number && item.getLong(it) in Int.MIN_VALUE..Int.MAX_VALUE) { tr("$it muss eine Zahl sein", "$it must be a number") } }
+        if (kind == "fitness") require(item.getString("day") in DAYS) { tr("day muss einer von $DAYS sein", "day must be one of $DAYS") }
         val g = GROUPS[kind] ?: return
-        if (item.has(g.key)) require(list(g.kind).any { it.get("id") == item.get(g.key) }) { "${g.key} muss die id eines Eintrags aus '${g.kind}' sein" }
+        if (item.has(g.key)) require(list(g.kind).any { it.get("id") == item.get(g.key) }) { tr("${g.key} muss die id eines Eintrags aus '${g.kind}' sein", "${g.key} must be the id of an entry from '${g.kind}'") }
     }
 
-    private fun requireRepeat(item: JSONObject) = requireNotNull(Repeat.of(item)) { "repeat muss einer von ${Repeat.entries.map { it.key }} sein" }
+    private fun requireRepeat(item: JSONObject) = requireNotNull(Repeat.of(item)) { tr("repeat muss einer von ${Repeat.entries.map { it.key }} sein", "repeat must be one of ${Repeat.entries.map { it.key }}") }
 
     // Jahre wie +999999999 kann der Wecker nicht umrechnen, die App stürzte dann bei jedem Start ab
     private fun isDate(v: Any?) = runCatching { LocalDate.parse(v as String).year in 1..9999 }.getOrDefault(false)
@@ -367,3 +380,9 @@ fun selectedGroup(ctx: Context, kind: String, key: String): JSONObject? {
 /** Offene Aufgaben, die bis einschließlich [day] fällig sind, die ältesten zuerst. */
 fun dueTasks(tasks: List<JSONObject>, day: LocalDate): List<JSONObject> =
     tasks.filter { !it.optBoolean("done") && it.has("due") && it.getString("due") <= day.toString() }.sortedBy { it.getString("due") }
+
+/** Wochentag zu einem Eintrag aus [Store.DAYS], kurz (Mo) oder ausgeschrieben (Montag). */
+fun dayName(day: String, full: Boolean = false): String {
+    val d = DayOfWeek.of(Store.DAYS.indexOf(day) + 1)
+    return if (full) d.getDisplayName(TextStyle.FULL, Language.current.locale) else tr(day, d.name.take(3).lowercase().replaceFirstChar(Char::uppercase))
+}

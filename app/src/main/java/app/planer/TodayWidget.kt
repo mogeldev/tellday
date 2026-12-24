@@ -10,7 +10,6 @@ import android.os.Bundle
 import android.widget.RemoteViews
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 /** Widget für den Startbildschirm: Termine, fällige Aufgaben, Training und offene Einkäufe von heute. Antippen öffnet die App. */
 class TodayWidget : AppWidgetProvider() {
@@ -45,19 +44,19 @@ class TodayWidget : AppWidgetProvider() {
             val exercises = Store.list("fitness").count { it.optInt("plan") == plan && it.getString("day") == Store.DAYS[day.dayOfWeek.value - 1] }
             val shopping = Store.list("shopping").count { !it.optBoolean("done") }
             return agenda(Store.list("calendar"), day, day).map { (t, e) -> "${t.format(DateTimeFormatter.ofPattern("HH:mm"))}  ${e.getString("title")}" } +
-                dueTasks(Store.list("tasks"), day).map { "☐  " + it.getString("title") + if (it.getString("due") < day.toString()) " (überfällig)" else "" } +
-                listOfNotNull(if (exercises > 0) "Training: ${if (exercises == 1) "eine Übung" else "$exercises Übungen"}" else null, if (shopping > 0) "Einkauf: $shopping offen" else null)
+                dueTasks(Store.list("tasks"), day).map { "☐  " + it.getString("title") + if (it.getString("due") < day.toString()) tr(" (überfällig)", " (overdue)") else "" } +
+                listOfNotNull(if (exercises > 0) tr("Training: ${if (exercises == 1) "eine Übung" else "$exercises Übungen"}", "Workout: ${if (exercises == 1) "one exercise" else "$exercises exercises"}") else null, if (shopping > 0) tr("Einkauf: $shopping offen", "Shopping: $shopping open") else null)
         }
 
         private fun views(ctx: Context, lines: List<String>, max: Int): RemoteViews {
             val v = RemoteViews(ctx.packageName, R.layout.widget_today)
-            v.setTextViewText(R.id.title, LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, d. MMMM", Locale.GERMAN)))
+            v.setTextViewText(R.id.title, LocalDate.now().format(dateFormat("EEEE, d. MMMM", "EEEE, d MMMM")))
             v.setOnClickPendingIntent(R.id.root, PendingIntent.getActivity(ctx, -2, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
             v.removeAllViews(R.id.lines)
             val shown = when {
-                lines.size <= max -> lines.ifEmpty { listOf("Heute steht nichts an.") }
+                lines.size <= max -> lines.ifEmpty { listOf(tr("Heute steht nichts an.", "Nothing planned for today.")) }
                 max == 1 -> listOf("${lines[0]} (+${lines.size - 1})")
-                else -> lines.take(max - 1) + "+ ${lines.size - max + 1} weitere"
+                else -> lines.take(max - 1) + tr("+ ${lines.size - max + 1} weitere", "+ ${lines.size - max + 1} more")
             }
             for (l in shown) v.addView(R.id.lines, RemoteViews(ctx.packageName, R.layout.widget_line).apply { setTextViewText(R.id.line, l) })
             return v

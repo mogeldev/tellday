@@ -35,15 +35,18 @@ import java.nio.ByteOrder
 import kotlin.math.sqrt
 
 /** Stimme der KI im Telefonat. [sample] ist eine kurze Aufnahme in assets/voices, deren Klang Articulino übernimmt. Die Konstanten stehen in den Einstellungen: nicht umbenennen. */
-enum class CallVoice(val title: String, val note: String, val sample: String) {
-    FRAU("Frau", "Hell und freundlich", "hell1"),
-    MANN("Mann", "Tief und lebhaft", "butter"),
+enum class CallVoice(private val de: String, private val en: String, private val noteDe: String, private val noteEn: String, val sample: String) {
+    FRAU("Frau", "Woman", "Hell und freundlich", "Bright and friendly", "hell1"),
+    MANN("Mann", "Man", "Tief und lebhaft", "Deep and lively", "butter");
+
+    val title get() = tr(de, en)
+    val note get() = tr(noteDe, noteEn)
 }
 
 /** Sprachausgabe auf dem Handy mit articulino.cpp. */
 object Tts : ModelFile {
     const val RATE = 24_000
-    override val title = "Stimme"
+    override val title get() = tr("Stimme", "voice")
     override val file = "articulino-q8_0.gguf"
     override val url = "https://huggingface.co/eigenhand/Articulino-DE-EN-Realtime-Stream-TTS-GGUF/resolve/db0bf1bf0d61405c137a04f77b6ec813904ae722/$file"
     override val sizeMb = 137
@@ -53,7 +56,7 @@ object Tts : ModelFile {
     private external fun nativeOpen(path: String, threads: Int): Long
     private external fun nativeClose(handle: Long)
     private external fun nativeVoice(handle: Long, pcm: FloatArray, rate: Int)
-    private external fun nativeSay(handle: Long, utf8: ByteArray): FloatArray
+    private external fun nativeSay(handle: Long, utf8: ByteArray, english: Boolean): FloatArray
 
     fun voice(ctx: Context): CallVoice = Agent.prefs(ctx).getString("call_voice", null).let { name -> CallVoice.entries.find { it.name == name } } ?: CallVoice.FRAU
     fun choose(ctx: Context, v: CallVoice) = Agent.prefs(ctx).edit().putString("call_voice", v.name).apply()
@@ -68,7 +71,7 @@ object Tts : ModelFile {
     }
 
     @Synchronized
-    fun say(text: String): FloatArray = if (handle == 0L) FloatArray(0) else nativeSay(handle, text.toByteArray())
+    fun say(text: String): FloatArray = if (handle == 0L) FloatArray(0) else nativeSay(handle, text.toByteArray(), Language.current == Language.EN)
 
     /** Gibt rund 200 MB Arbeitsspeicher frei. */
     @Synchronized
@@ -125,26 +128,27 @@ class Endpointer {
 
 private val OPEN_END = ("und oder aber weil dass ob wenn sowie also der den dem des einen einem einer eines meinen meinem meiner deinen für von vom zum zur beim im am ins bis ohne gegen " +
     "äh ähm öh öhm ehm hm hmm and or the for uh").split(" ").toSet()
+private val OPEN_END_EN = "and or but because if when while the a an my your our their of into um umm uh uhm er erm hm hmm".split(" ").toSet()
 
 /**
  * Klingt [text] so, als käme noch etwas? Die Satzzeichen setzt die Spracherkennung, oft auch hinter halbe Sätze: Deshalb zählt zuerst das letzte Wort.
- * Wörter wie „an“, „ein“ oder „auf“ fehlen in der Liste, sie beenden ganze Sätze („Was steht morgen an?“).
+ * Wörter wie „an“, „ein“ oder „auf“ fehlen in den Listen, sie beenden ganze Sätze („Was steht morgen an?“), auf Englisch „for“, „so“ oder „that“.
  */
 fun unfinished(text: String): Boolean {
     val words = text.split(Regex("""[^\p{L}\d]+""")).filter { it.isNotEmpty() }
     val end = text.trimEnd().lastOrNull() ?: return false
-    return words.lastOrNull()?.lowercase() in OPEN_END || end in ",;:-–…" || end !in ".!?" && words.size >= 4
+    return words.lastOrNull()?.lowercase() in (if (Language.current == Language.EN) OPEN_END_EN else OPEN_END) || end in ",;:-–…" || end !in ".!?" && words.size >= 4
 }
 
 /** Was die KI mit einem Tool-Aufruf gerade tut, zum Ansagen und Anzeigen; null: nicht der Rede wert. Löschen fehlt, weil die KI dafür erst fragen muss. */
 fun step(tool: String, args: String): String? {
     val a = runCatching { JSONObject(args) }.getOrNull() ?: JSONObject()
     return when (tool) {
-        "web_search" -> "Ich schaue im Netz nach" + a.optString("query").trim().take(80).let { if (it.isEmpty()) "." else ": $it." }
-        "fetch_url" -> "Ich lese eine Seite dazu."
-        "create_file" -> "Ich schreibe die Datei."
-        "add_item", "update_item" -> "Ich trage das ein."
-        "list_items" -> if (a.optString("kind") == "calendar") "Ich schaue in deinen Kalender." else "Ich schaue in deine Listen."
+        "web_search" -> tr("Ich schaue im Netz nach", "I'm searching the web") + a.optString("query").trim().take(80).let { if (it.isEmpty()) "." else ": $it." }
+        "fetch_url" -> tr("Ich lese eine Seite dazu.", "I'm reading a page about it.")
+        "create_file" -> tr("Ich schreibe die Datei.", "I'm writing the file.")
+        "add_item", "update_item" -> tr("Ich trage das ein.", "I'm adding that now.")
+        "list_items" -> if (a.optString("kind") == "calendar") tr("Ich schaue in deinen Kalender.", "I'm checking your calendar.") else tr("Ich schaue in deine Listen.", "I'm checking your lists.")
         else -> null
     }
 }
@@ -162,7 +166,10 @@ class Patience {
     }
 
     companion object {
-        val SIGNS = listOf("Einen Moment, ich überlege noch.", "Ich bin noch dran.", "Das dauert noch ein bisschen.", "Ich arbeite noch daran.", "Gleich weiß ich mehr.", "Danke für deine Geduld, ich mache weiter.")
+        val SIGNS get() = listOf(
+            tr("Einen Moment, ich überlege noch.", "One moment, I'm still thinking."), tr("Ich bin noch dran.", "I'm still here."), tr("Das dauert noch ein bisschen.", "This will take a little longer."),
+            tr("Ich arbeite noch daran.", "I'm still working on it."), tr("Gleich weiß ich mehr.", "I'll know more in a moment."), tr("Danke für deine Geduld, ich mache weiter.", "Thanks for your patience, I'm carrying on."),
+        )
     }
 }
 
@@ -171,7 +178,11 @@ class Patience {
  * Sie hörte sich sonst selbst. Alle Funktionen auf dem Main-Thread.
  */
 object Call {
-    enum class State(val title: String) { LOADING("Bereite vor …"), LISTENING("Hört zu"), THINKING("Denkt nach …"), SPEAKING("Spricht") }
+    enum class State(private val de: String, private val en: String) {
+        LOADING("Bereite vor …", "Getting ready …"), LISTENING("Hört zu", "Listening"), THINKING("Denkt nach …", "Thinking …"), SPEAKING("Spricht", "Speaking");
+
+        val title get() = tr(de, en)
+    }
 
     /** null: kein Telefonat. */
     var state by mutableStateOf<State?>(null)
@@ -224,11 +235,11 @@ object Call {
                 val loaded = withContext(Dispatchers.IO) { listOf(model, Tts).count { Voice.ensureModel(app, it, "") } }
                 if (loaded > 0) {
                     // Der Download dauert Minuten: nicht ungefragt zuhören
-                    Toast.makeText(app, "Alles geladen. Tippe noch einmal auf den Hörer, um zu telefonieren.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(app, tr("Alles geladen. Tippe noch einmal auf den Hörer, um zu telefonieren.", "Everything is downloaded. Tap the phone icon again to start the call."), Toast.LENGTH_LONG).show()
                     return@launch
                 }
                 withContext(Dispatchers.Default) { Tts.open(app); Voice.recognize(app, model, FloatArray(0)) }
-                if (audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) throw IOException("Ein anderer Anruf läuft")
+                if (audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) throw IOException(tr("Ein anderer Anruf läuft", "Another call is in progress"))
                 chat.changes.clear()
                 since = System.currentTimeMillis()
                 while (true) {
@@ -252,7 +263,7 @@ object Call {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Toast.makeText(app, "Telefonat beendet: ${e.message}", Toast.LENGTH_LONG).show()
+                Toast.makeText(app, tr("Telefonat beendet: ${e.message}", "Call ended: ${e.message}"), Toast.LENGTH_LONG).show()
             } finally {
                 audio.abandonAudioFocusRequest(focus)
                 state = null
@@ -317,7 +328,7 @@ object Call {
                 } else guess?.let { if (it.isCompleted && it.getCompletionExceptionOrNull() == null && !unfinished(it.getCompleted())) ear.pause = Endpointer.PAUSE }
                 idle = if (ear.speaking) 0 else idle + 1
                 // Mikrofonsperre: Android liefert lauter Nullen statt eines Fehlers
-                if (!sound && !muted && idle > 3 * SECOND) throw IOException("Mikrofon ist gesperrt oder wird von einer anderen App benutzt")
+                if (!sound && !muted && idle > 3 * SECOND) throw IOException(tr("Mikrofon ist gesperrt oder wird von einer anderen App benutzt", "The microphone is blocked or in use by another app"))
                 isActive && sentence == null && idle < if (muted) 5 * 60 * SECOND else 60 * SECOND
             }
             level = 0f
@@ -341,7 +352,7 @@ object Call {
         })
         reply.invokeOnCompletion {
             // Der Grund steht im Bild und im Chat
-            chat.error?.let { e -> if (turn == mine) said = (said.trim() + "\n" + e).trim(); queue.trySend("Das hat leider nicht geklappt.") }
+            chat.error?.let { e -> if (turn == mine) said = (said.trim() + "\n" + e).trim(); queue.trySend(tr("Das hat leider nicht geklappt.", "Sorry, that didn't work.")) }
             queue.close()
         }
         coroutineScope {

@@ -5,6 +5,7 @@ Diese Anleitung beschreibt die App aus Nutzersicht: Einrichtung, die sechs Tabs 
 ## Inhalt
 
 - [Erster Start](#erster-start)
+- [Sprache](#sprache)
 - [Heute](#heute)
 - [Chat](#chat)
 - [Einkauf](#einkauf)
@@ -35,6 +36,21 @@ Diese Anleitung beschreibt die App aus Nutzersicht: Einrichtung, die sechs Tabs 
 Die Base-URL muss mit `http://` oder `https://` beginnen, sonst bleibt „Speichern“ gesperrt. Konkrete Beispiele für Ollama, LM Studio und andere sowie Hinweise zu einzelnen Anbietern stehen in [AGENT.md](AGENT.md#anbieter-einrichten).
 
 > Das Modell muss **Tool-Calling** (function calling) unterstützen. Sonst kann der Agent zwar antworten, aber keine Einträge anlegen, nicht suchen und keine Dateien erzeugen.
+
+---
+
+## Sprache
+
+Unter **⚙ → Sprache / Language** stellst du die App auf **Deutsch** oder **Englisch**. Ohne eigene Wahl richtet sie sich nach der Sprache des Handys: Kann sie die nicht, ist sie englisch.
+
+Die Wahl gilt sofort für alles:
+
+- **Oberfläche**, Erinnerungen, Hinweise und das Widget
+- **KI:** Sie antwortet in dieser Sprache, auch in Chats, die vorher in der anderen liefen.
+- **Diktieren und Telefonieren:** Auf Englisch erwartet Whisper Englisch, auf Deutsch versteht es beides. Parakeet erkennt die Sprache immer selbst.
+- **Stimme:** Sie spricht Englisch, auch Zahlen, Uhrzeiten und Datumsangaben. Neu laden musst du dafür nichts.
+
+Deine Einträge bleiben, wie sie sind, auch Übungen wie „Kniebeuge“ und schon geschriebene Chats. Den Namen des Widgets in der Widget-Auswahl zeigt Android in der Sprache des Handys. Diese Anleitung nennt die deutschen Bezeichnungen.
 
 ---
 
@@ -72,7 +88,7 @@ Der Chat-Tab ist die Zentrale: Alles, was die anderen Tabs können, kann der Age
 - Antworttext lässt sich durch langes Drücken markieren und kopieren.
 - Hat der Agent im Web gesucht, stehen unter seiner Antwort die Seiten **„Aus dem Web“**: zuerst die, die er gelesen hat, dann weitere Treffer. Antippen öffnet sie im Browser deines Handys. Auch Adressen im Antworttext lassen sich antippen.
 - Erzeugt der Agent eine Datei, erscheint im Verlauf ein Chip **„Öffnen: Download/…“**.
-- Das Zahnrad **⚙** oben rechts auf jedem Tab öffnet die Einstellungen der ganzen App: KI-Schnittstellen, Spracheingabe, Telefonieren, Gedächtnis, Persönlichkeit und Backup. Das Menü **⋮** daneben betrifft nur den offenen Chat.
+- Das Zahnrad **⚙** oben rechts auf jedem Tab öffnet die Einstellungen der ganzen App: KI-Schnittstellen, Spracheingabe, Telefonieren, Gedächtnis, Persönlichkeit, Sprache und Backup. Das Menü **⋮** daneben betrifft nur den offenen Chat.
 - **⚙ → KI-Schnittstellen** zeigt alle eingetragenen Anbieter: antippen zum Ändern oder Löschen, unten einen weiteren hinzufügen.
 
 **Stoppen, Nochmal, Rückgängig**
@@ -155,7 +171,7 @@ Weitere Beispiele in [AGENT.md](AGENT.md#beispiel-prompts).
 
 ### Spracheingabe
 
-Die Spracherkennung läuft **komplett auf dem Gerät**, ohne Internet und ohne Cloud. Sie versteht **Deutsch und Englisch** und erkennt die Sprache selbst.
+Die Spracherkennung läuft **komplett auf dem Gerät**, ohne Internet und ohne Cloud. Sie versteht **Deutsch und Englisch**. Welche Sprache sie erwartet, hängt von der [Sprache](#sprache) der App ab.
 
 **Erster Gebrauch**
 
@@ -364,7 +380,7 @@ Der Agent speichert Dateien über das Tool `create_file` im öffentlichen Ordner
 
 - Einträge, Chatverlauf und Einstellungen liegen ausschließlich im privaten Speicher der App. Details in [ARCHITEKTUR.md](ARCHITEKTUR.md#datenhaltung).
 - **Kein Sync** zwischen Geräten. Ist die Android-Datensicherung (Google One/Gerätesicherung) aktiv, werden Listen, Termine und Notizen dort üblicherweise mitgesichert. **Einstellungen nicht,** weil darin die API-Keys stehen: Auf einem neuen Handy trägst du die KI-Schnittstellen neu ein. **Chats und Sprachmodelle auch nicht:** Android sichert höchstens 25 MB je App, mit vielen Fotos in Chats würde sonst gar nichts mehr gesichert. Auf ein neues Handy nimmst du Chats mit einem Backup aus der App mit (siehe unten).
-- **Backup speichern:** **⚙ → Backup → Backup speichern**, dann den Ort wählen, z. B. Download oder deine Cloud. Die ZIP-Datei enthält alle Einträge, Chats samt Bildern und Einstellungen. **Nicht dabei** sind API-Keys, die geladenen Sprachmodelle und die Wahl des Sprachmodells. Die Datei ist nicht verschlüsselt, heb sie also sicher auf.
+- **Backup speichern:** **⚙ → Backup → Backup speichern**, dann den Ort wählen, z. B. Download oder deine Cloud. Die ZIP-Datei enthält alle Einträge, Chats samt Bildern und Einstellungen. **Nicht dabei** sind API-Keys, die geladenen Sprachmodelle, die Wahl des Sprachmodells und die Sprache der App. Die Datei ist nicht verschlüsselt, heb sie also sicher auf.
 - **Backup einlesen:** **⚙ → Backup → Backup einlesen**. Die App zeigt zuerst, von wann das Backup ist und was darin steckt.
   - Einträge und Einstellungen werden **ersetzt**. Direkt danach lassen sich die Einträge mit **Rückgängig** zurückholen, die Einstellungen nicht.
   - Chats kommen dazu. Gibt es einen Chat schon, bleibt der neuere Stand.

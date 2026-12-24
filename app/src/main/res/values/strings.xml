@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Nur was Android selbst anzeigt, in der Sprache des Handys. Alle anderen Texte stehen mit tr(…) im Code, siehe Language.kt -->
+<resources>
+    <string name="today">Today</string>
+    <string name="widget_name">Tellday: Today</string>
+</resources>

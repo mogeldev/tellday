@@ -39,11 +39,12 @@ static int append(const float *samples, size_t n, const char *, void *user) {
 
 // Text als UTF-8-Bytes: GetStringUTFChars lieferte "modified UTF-8".
 extern "C" JNIEXPORT jfloatArray JNICALL
-Java_app_planer_Tts_nativeSay(JNIEnv *env, jobject, jlong handle, jbyteArray utf8) {
+Java_app_planer_Tts_nativeSay(JNIEnv *env, jobject, jlong handle, jbyteArray utf8, jboolean english) {
     std::vector<char> text(env->GetArrayLength(utf8) + 1);
     env->GetByteArrayRegion(utf8, 0, (jsize) text.size() - 1, reinterpret_cast<jbyte *>(text.data()));
     std::vector<float> all;
     articulino_options options = articulino_default_options();
+    options.language = english ? ARTICULINO_LANG_EN : ARTICULINO_LANG_DE;
     if (articulino_say(reinterpret_cast<articulino_context *>(handle), text.data(), &options, append, &all)) {
         throwIo(env);
         return nullptr;

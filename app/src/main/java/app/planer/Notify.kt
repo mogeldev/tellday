@@ -17,8 +17,6 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 /** Einmal pro Prozess: Daten laden, Erinnerungen bei jeder Änderung neu planen. */
 fun initApp(ctx: Context) {
@@ -31,6 +29,7 @@ fun initApp(ctx: Context) {
         val old = File(app.filesDir, name)
         if (old.exists()) old.renameTo(File(app.noBackupFilesDir, name))
     }
+    Language.load(app) // zuerst: Der Store benennt neue Listen, der Rest zeigt Texte
     Store.load(app.getDatabasePath("planer.db"))
     Agent.loadProviders(app) // vor den Chats: ältere Chats übernehmen das zuletzt gewählte Modell
     Agent.load(app.noBackupFilesDir)
@@ -46,7 +45,7 @@ object Notify {
     /** Knöpfe in Erinnerungen, [AlarmReceiver] führt sie aus. */
     const val DONE = "app.planer.DONE"
     const val SNOOZE = "app.planer.SNOOZE"
-    private val LATER = SNOOZE to "In 1 Stunde nochmal"
+    private val LATER get() = SNOOZE to tr("In 1 Stunde nochmal", "Again in 1 hour")
 
     /** [buttons]: Aktion und Beschriftung, sie gelten für den Eintrag [id]. */
     fun show(ctx: Context, title: String, text: String, tap: Intent? = null, id: Int = System.currentTimeMillis().toInt(), buttons: List<Pair<String, String>> = emptyList()) {
@@ -76,10 +75,10 @@ object Notify {
     }
 
     fun remind(ctx: Context, e: JSONObject, start: LocalDateTime) {
-        val pattern = if (start.toLocalDate() == LocalDate.now()) "'Termin um' HH:mm" else "'Termin am' EEEE, d. MMMM 'um' HH:mm"
+        val format = if (start.toLocalDate() == LocalDate.now()) dateFormat("'Termin um' HH:mm", "'Event at' HH:mm") else dateFormat("'Termin am' EEEE, d. MMMM 'um' HH:mm", "'Event on' EEEE, d MMMM 'at' HH:mm")
         // Nur wenn der Termin dann noch bevorsteht
         val buttons = if (start > LocalDateTime.now().plusHours(1)) listOf(LATER) else emptyList()
-        show(ctx, e.getString("title"), start.format(DateTimeFormatter.ofPattern(pattern, Locale.GERMAN)), id = e.getInt("id"), buttons = buttons)
+        show(ctx, e.getString("title"), start.format(format), id = e.getInt("id"), buttons = buttons)
     }
 
     /** Ein Knopf in der Erinnerung an den Eintrag [id]. Gibt es ihn nicht mehr, verschwindet nur die Benachrichtigung. */
@@ -136,7 +135,7 @@ object Notify {
         val nm = ctx.getSystemService(NotificationManager::class.java)
         val shown = nm.activeNotifications.map { it.id }.toSet()
         (done + tasks.filter { it.first > now }.map { it.second }).map { it.getInt("id") }.filter { it in shown }.forEach(nm::cancel)
-        tasks.filter { it.first in since + 1..now }.forEach { (_, t) -> show(ctx, t.getString("title"), "Aufgabe", id = t.getInt("id"), buttons = listOf(DONE to "Erledigt", LATER)) }
+        tasks.filter { it.first in since + 1..now }.forEach { (_, t) -> show(ctx, t.getString("title"), tr("Aufgabe", "Task"), id = t.getInt("id"), buttons = listOf(DONE to tr("Erledigt", "Done"), LATER)) }
         prefs.edit().putLong("reminded_until", now).putString("reminded_zone", zone.id).apply()
 
         val next = events.mapNotNull { reminders(it, now).firstOrNull()?.first } + (tasks.map { it.first } + events.mapNotNull(::snoozed)).filter { it > now } +
@@ -164,12 +163,12 @@ class WorkService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         getSystemService(NotificationManager::class.java)
-            .createNotificationChannel(NotificationChannel("arbeit", "Arbeitet im Hintergrund", NotificationManager.IMPORTANCE_LOW))
+            .createNotificationChannel(NotificationChannel("arbeit", tr("Arbeitet im Hintergrund", "Working in the background"), NotificationManager.IMPORTANCE_LOW))
         startForeground(
             -1, // Termine haben positive IDs
             Notification.Builder(this, "arbeit")
                 .setSmallIcon(android.R.drawable.stat_notify_sync)
-                .setContentTitle("Tellday arbeitet …")
+                .setContentTitle(tr("Tellday arbeitet …", "Tellday is working …"))
                 .setContentIntent(PendingIntent.getActivity(this, -1, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
                 .build(),
         )

@@ -39,6 +39,7 @@ Technische Dokumentation für Entwickler: Aufbau des Codes, Datenfluss, Datenhal
 | [`MainActivity.kt`](../app/src/main/java/app/planer/MainActivity.kt) | Activity, Theme, Navigation und alle Tabs/Dialoge (Compose) |
 | [`Store.kt`](../app/src/main/java/app/planer/Store.kt) | SQLite-Zugriff, Validierung, Änderungszähler für die UI, Übungskatalog, Rückgängig, Serien (`occurrences`, `agenda`) |
 | [`Agent.kt`](../app/src/main/java/app/planer/Agent.kt) | Chatverlauf, Agent-Schleife, Tool-Definitionen (`TOOLS`), Tool-Ausführung, HTTP, Websuche, Seitenabruf, Bilder, Dateien/PDF |
+| [`Language.kt`](../app/src/main/java/app/planer/Language.kt) | Sprache der App (`Language`), Texte in beiden Sprachen (`tr`), Datumsformate (`dateFormat`) |
 | [`Notify.kt`](../app/src/main/java/app/planer/Notify.kt) | `initApp()`, Benachrichtigungen, Planung der Erinnerungen, `AlarmReceiver` (Alarm, Neustart, neue Uhrzeit), `WorkService` (Vordergrunddienst) |
 | [`Backup.kt`](../app/src/main/java/app/planer/Backup.kt) | Backup als ZIP-Datei schreiben, prüfen und übernehmen |
 | [`TodayWidget.kt`](../app/src/main/java/app/planer/TodayWidget.kt) | Widget für den Startbildschirm |
@@ -143,7 +144,7 @@ Gespeichert wird höchstens, was Android wieder lesen kann (600.000 Zeichen je E
 
 ### Einstellungen
 
-SharedPreferences `settings`, Schlüssel `providers` (JSON-Array der KI-Schnittstellen: `{id, name, url, key}`), `speech_model` (Name aus `SpeechModel`), `call_voice` (Name aus `CallVoice`), `call_model` (eigenes Modell fürs Telefonieren wie `last_model`, fehlt: wie im Chat), `call_effort` (Name aus `Effort`, fehlt: automatisch), `persona` (Name aus `Persona`, Tonfall des Assistenten), `last_effort` (Name aus `Effort`, Vorgabe für den Denkaufwand neuer Chats), `last_model` (Vorgabe für neue Chats: `{provider, id, context}`, `context` 0 = Größe unbekannt), `list` und `plan` (zuletzt gewählte Einkaufsliste und Trainingsplan), `reminded_until` (bis wann Erinnerungen gezeigt sind, Epoch-Millis) und `reminded_zone` (die Zeitzone dazu). Die einzelne Schnittstelle aus älteren Versionen (`base_url`, `api_key`, `model`) übernimmt `Agent.loadProviders`.
+SharedPreferences `settings`, Schlüssel `language` (Name aus `Language`, fehlt ohne eigene Wahl), `providers` (JSON-Array der KI-Schnittstellen: `{id, name, url, key}`), `speech_model` (Name aus `SpeechModel`), `call_voice` (Name aus `CallVoice`), `call_model` (eigenes Modell fürs Telefonieren wie `last_model`, fehlt: wie im Chat), `call_effort` (Name aus `Effort`, fehlt: automatisch), `persona` (Name aus `Persona`, Tonfall des Assistenten), `last_effort` (Name aus `Effort`, Vorgabe für den Denkaufwand neuer Chats), `last_model` (Vorgabe für neue Chats: `{provider, id, context}`, `context` 0 = Größe unbekannt), `list` und `plan` (zuletzt gewählte Einkaufsliste und Trainingsplan), `reminded_until` (bis wann Erinnerungen gezeigt sind, Epoch-Millis) und `reminded_zone` (die Zeitzone dazu). Die einzelne Schnittstelle aus älteren Versionen (`base_url`, `api_key`, `model`) übernimmt `Agent.loadProviders`.
 
 ---
 
@@ -254,7 +255,7 @@ Gemessen im Emulator (x86_64, 4 Kerne eines Ryzen 7 5700X; auf Handys dauert es 
 
 **Warum zur Laufzeit laden statt in die APK packen?** Die APK bleibt klein, und wer nie diktiert, lädt nichts. Die Prüfsumme sorgt dafür, dass der native Parser nur genau diese Datei zu sehen bekommt.
 
-**Sprachen:** `language = "de,en"` gibt der Engine beide Sprach-Token als Hinweis. Whisper wählt dann nur zwischen Deutsch und Englisch, statt aus 99 Sprachen zu raten. Parakeet nutzt den Hinweis nicht, es erkennt 25 europäische Sprachen von selbst.
+**Sprachen:** `language = "de,en"` gibt der Engine beide Sprach-Token als Hinweis. Whisper wählt dann nur zwischen Deutsch und Englisch, statt aus 99 Sprachen zu raten. Steht die App auf Englisch, ist es nur `en`. Parakeet nutzt den Hinweis nicht, es erkennt 25 europäische Sprachen von selbst.
 
 ### Build
 
@@ -312,7 +313,8 @@ Voice.recognize() ─► Text ─► Chat.send(…, live) ─► Agent.request(s
 - **Modell:** `articulino-q8_0.gguf` (137 MB, Apache 2.0) von Hugging Face, fester Commit, SHA-256 geprüft, abgelegt wie die Sprachmodelle.
 - **Stimmen:** `CallVoice` nennt je Stimme die Vorlage in `assets/voices` (WAV, 24 kHz, mono, 16 Bit, 3 bis 8 s, 44 Bytes Kopf).
 - **Threads:** halb so viele wie Kerne, höchstens 4. Landet ein Thread auf einem langsamen Kern, warten alle auf ihn.
-- **Zahlen:** Das Modell kennt nur Buchstaben. Der Prompt bittet die KI, alles auszuschreiben, `speakable` fängt den Rest ab.
+- **Zahlen:** Das Modell kennt nur Buchstaben. Der Prompt bittet die KI, alles auszuschreiben, `speakable` fängt den Rest ab, mit eigenen Regeln je Sprache (`german`, `english`).
+- **Sprache:** `nativeSay` gibt der Engine die Sprache der App mit (`options.language`). Die Klangvorlagen sind für beide dieselben.
 
 Gemessen auf einem Mittelklasse-Handy (Snapdragon 7s Gen 2, 8 Kerne), mit einer Test-App und Articulinos eigenem ggml:
 
@@ -511,6 +513,10 @@ Keine Speicher- oder Foto-Berechtigung: `MediaStore.Downloads` und der Foto-Pick
 | `CallTest.longWaitsAreFilledButShortOnesAreNot`, `stepsAreNamedInPlainWords` | Ansagen bei langem Warten, keine bei schnellen Antworten |
 | `CallTest.theCallHasItsOwnEffortAndReportsItsSteps` | Eigener Denkaufwand, Tool-Aufrufe werden gemeldet |
 | `CallTest.typedMessagesStayAsTheyWere`, `aDeletedProviderFallsBackToTheChatModel` | Tippen bleibt unverändert, Modellwahl fürs Telefonieren |
+| `LanguageTest.everyScreenAndDialogIsEnglish` | Oberfläche auf Englisch: alle Tabs, Menüs und die meisten Dialoge ohne ein deutsches Wort, Wechsel zurück auf Deutsch |
+| `LanguageTest.theAssistantIsToldEverythingInEnglish`, `remindersAreEnglish` | Prompt, Tools, Fehlermeldungen, Ansagen, Widget und Erinnerungen auf Englisch |
+| `LanguageTest.thePhoneDecidesUntilTheUserChooses`, `oldChatsKeepTheirErrorsAndSourcesInBothLanguages` | Vorgabe vom Handy, gespeicherte Wahl, Chats aus der anderen Sprache |
+| `LanguageTest.englishIsSpelledOutForTheVoice`, `anythingCanBeSpokenWithoutCrashing`, `englishSentencesEndWhereTheyShould` | Vorlesen auf Englisch: Zahlen, Uhrzeiten, Daten, Satzenden, Denkpausen |
 | `NoteEditorTest.notesAreSavedOnTabChangeAndWhenLeavingTheApp` | Oberfläche: Notizen speichern von selbst, Änderungen der KI bleiben |
 | `MarkdownTest.unknownLinksShowTheirAddress` | Links zu unbekannten oder vorgetäuschten Adressen zeigen die Adresse |
 | `MarkdownTest.aCodeBlockOnOneLineKeepsItsText` | Codeblock in einer Zeile |
@@ -594,7 +600,9 @@ Bewusste Vereinfachungen. Die meisten sind im Code mit `shortcut:` markiert.
 3. Anzahl in `StoreTest.toolDefinitionsAreValidJson` anpassen.
 4. In [AGENT.md](AGENT.md#tools) dokumentieren.
 
-**System-Prompt ändern:** `Agent.system()`.
+**System-Prompt ändern:** `Agent.system()`, immer in beiden Sprachen.
+
+**Neuer Text:** `tr("Deutsch", "English")` direkt an der Stelle, an der er gebraucht wird. Nicht in Konstanten ablegen, sie behielten die Sprache vom Start. In `res/values/strings.xml` und `res/values-de` steht nur, was Android selbst anzeigt.
 
 **Weiteres Sprachmodell:** In `Voice.kt` einen Eintrag in `SpeechModel` ergänzen. Die SHA-256 steht in der Hugging-Face-API (`/api/models/<repo>/tree/main`, Feld `lfs.oid` der Datei; das äußere `oid` ist nur eine SHA-1). Verfügbare Modelle stehen in `docs/models/` des transcribe.cpp-Repositorys.
 

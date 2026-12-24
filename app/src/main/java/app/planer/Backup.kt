@@ -21,7 +21,7 @@ import java.util.zip.ZipOutputStream
 object Backup {
     private const val HEAD = "tellday.json"
     private const val VERSION = 1
-    /** Einstellungen, die mitkommen (alles Texte). Nicht dabei: Sprachmodell (hängt vom Handy ab) und der Stand der Erinnerungen. */
+    /** Einstellungen, die mitkommen (alles Texte). Nicht dabei: Sprache, Sprachmodell (beides hängt vom Handy ab) und der Stand der Erinnerungen. */
     private val SETTINGS = listOf("persona", "last_model", "last_effort", "call_model", "call_effort", "call_voice")
     private val CHAT = Regex("""\d+\.json""") // auch damit kein Name aus dem Ordner hinausführt
 
@@ -48,7 +48,7 @@ object Backup {
     /** Speichert nach [uri], das der Nutzer gerade angelegt hat. */
     fun save(ctx: Context, uri: Uri) {
         try {
-            write(ctx, ctx.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("Datei lässt sich nicht öffnen"))
+            write(ctx, ctx.contentResolver.openOutputStream(uri, "wt") ?: throw IOException(tr("Datei lässt sich nicht öffnen", "The file cannot be opened")))
         } catch (e: Exception) {
             runCatching { DocumentsContract.deleteDocument(ctx.contentResolver, uri) } // ein halbes Backup sähe aus wie ein ganzes
             throw e
@@ -57,15 +57,15 @@ object Backup {
 
     /** Liest alles, ändert aber noch nichts. */
     fun read(ctx: Context, input: InputStream): Content = ZipInputStream(input).use { zip ->
-        if (zip.nextEntry?.name != HEAD) throw IOException("Das ist kein Backup von Tellday")
+        if (zip.nextEntry?.name != HEAD) throw IOException(tr("Das ist kein Backup von Tellday", "This is not a Tellday backup"))
         val head = JSONObject(String(zip.readBytes()))
-        if (head.getInt("version") > VERSION) throw IOException("Das Backup stammt aus einer neueren Version. Aktualisiere zuerst Tellday")
+        if (head.getInt("version") > VERSION) throw IOException(tr("Das Backup stammt aus einer neueren Version. Aktualisiere zuerst Tellday", "The backup comes from a newer version. Update Tellday first"))
         val dir = File(ctx.noBackupFilesDir, "restore") // neben den Chats: Von hier lassen sie sich ohne Kopieren verschieben
         dir.deleteRecursively()
         dir.mkdirs()
         val chats = generateSequence { zip.nextEntry }.map { it.name.removePrefix("chats/") }.filter(CHAT::matches)
             .map { name -> File(dir, name).also { f -> f.outputStream().use(zip::copyTo) } }.toList()
-        if (chats.size != head.getInt("chats")) throw IOException("Das Backup ist unvollständig")
+        if (chats.size != head.getInt("chats")) throw IOException(tr("Das Backup ist unvollständig", "The backup is incomplete"))
         Content(LocalDateTime.parse(head.getString("created")), head.getJSONArray("items"), head.getJSONObject("settings"), chats)
     }
 

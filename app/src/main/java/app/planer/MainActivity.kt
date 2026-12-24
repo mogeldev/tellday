@@ -1,6 +1,7 @@
 package app.planer
 
 import android.Manifest
+import android.app.Activity
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
@@ -89,7 +90,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.text.NumberFormat
-import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -98,10 +98,17 @@ import java.time.YearMonth
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
-import java.time.format.TextStyle
-import java.util.Locale
 
 class MainActivity : ComponentActivity() {
+    /** Texte von Android selbst, z. B. die Datumsauswahl, kommen in der Sprache des Handys. Hier bekommen sie die der App. */
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base)
+        Language.load(base)
+        val locale = Language.current.locale
+        // Passt die Sprache schon, bleibt auch das Land (Schweiz, USA). fontScale 0: nicht überschreiben
+        if (base.resources.configuration.locales[0].language != locale.language) applyOverrideConfiguration(Configuration().apply { fontScale = 0f; setLocale(locale) })
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge() // auch: dunkle Statusleisten-Symbole im hellen Modus
@@ -148,8 +155,8 @@ private fun EditDialog(title: String, valid: Boolean, onDismiss: () -> Unit, onS
     onDismissRequest = onDismiss,
     title = { Text(title) },
     text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp), content = fields) },
-    confirmButton = { TextButton({ onSave(); onDismiss() }, enabled = valid) { Text("Speichern") } },
-    dismissButton = { TextButton(onDismiss) { Text("Abbrechen") } },
+    confirmButton = { TextButton({ onSave(); onDismiss() }, enabled = valid) { Text(tr("Speichern", "Save")) } },
+    dismissButton = { TextButton(onDismiss) { Text(tr("Abbrechen", "Cancel")) } },
     properties = DialogProperties(dismissOnClickOutside = false),
 )
 
@@ -172,14 +179,14 @@ private fun <T> ChoiceDialog(title: String, text: String, options: List<T>, sele
             }
         }
     },
-    confirmButton = { TextButton(onDismiss) { Text("Abbrechen") } },
+    confirmButton = { TextButton(onDismiss) { Text(tr("Abbrechen", "Cancel")) } },
 )
 
 /** Heute die Uhrzeit, sonst das Datum. */
 private fun dayLabel(t: LocalDateTime): String {
     val today = LocalDate.now()
-    val pattern = if (t.toLocalDate() == today) "HH:mm" else if (t.year == today.year) "d. MMM" else "d. MMM yyyy"
-    return t.format(DateTimeFormatter.ofPattern(pattern, Locale.GERMAN))
+    val pattern = if (t.toLocalDate() == today) CLOCK else if (t.year == today.year) dateFormat("d. MMM", "d MMM") else dateFormat("d. MMM yyyy", "d MMM yyyy")
+    return t.format(pattern)
 }
 
 private fun textOrNull(s: String): (@Composable () -> Unit)? = if (s.isBlank()) null else { { Text(s) } }
@@ -189,8 +196,8 @@ fun App() {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val drafts = rememberSaveableStateHolder() // halb Getipptes überlebt den Tabwechsel
     val tabs = listOf<Pair<String, ImageVector>>(
-        "Heute" to Icons.Default.Home, "Chat" to Icons.Default.Face, "Einkauf" to Icons.Default.ShoppingCart, "Fitness" to Icons.Default.Favorite,
-        "Kalender" to Icons.Default.DateRange, "Notizen" to Icons.Default.Edit,
+        tr("Heute", "Today") to Icons.Default.Home, "Chat" to Icons.Default.Face, tr("Einkauf", "Shopping") to Icons.Default.ShoppingCart, "Fitness" to Icons.Default.Favorite,
+        tr("Kalender", "Calendar") to Icons.Default.DateRange, tr("Notizen", "Notes") to Icons.Default.Edit,
     )
     val snackbar = remember { SnackbarHostState() }
     val tabFont = with(LocalDensity.current) { 11.dp.toSp() } // wächst nicht mit der Schriftgröße: Sechs Namen passen sonst nicht nebeneinander
@@ -204,7 +211,7 @@ fun App() {
     }
     LaunchedEffect(deleted) {
         val (text, changes) = deleted ?: return@LaunchedEffect
-        val tapped = snackbar.showSnackbar(text, "Rückgängig", duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed
+        val tapped = snackbar.showSnackbar(text, tr("Rückgängig", "Undo"), duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed
         deleted = null
         if (tapped) undone(ctx, Store.undo(changes))
     }
@@ -253,15 +260,17 @@ private fun SettingsMenu(onProvidersClosed: () -> Unit = {}) {
     var memory by remember { mutableStateOf(false) }
     var persona by remember { mutableStateOf(false) }
     var calls by remember { mutableStateOf(false) }
+    var language by remember { mutableStateOf(false) }
     var backup by rememberSaveable { mutableStateOf(false) } // die Dateiauswahl ist eine andere App, Android kann diese hier währenddessen beenden
     Box {
-        IconButton({ open = true }) { Icon(Icons.Default.Settings, "Einstellungen") }
+        IconButton({ open = true }) { Icon(Icons.Default.Settings, tr("Einstellungen", "Settings")) }
         DropdownMenu(open, { open = false }) {
-            DropdownMenuItem({ Text("KI-Schnittstellen") }, { open = false; providers = true })
-            DropdownMenuItem({ Text("Spracheingabe") }, { open = false; speech = true })
-            DropdownMenuItem({ Text("Telefonieren") }, { open = false; calls = true })
-            DropdownMenuItem({ Text("Gedächtnis") }, { open = false; memory = true })
-            DropdownMenuItem({ Text("Persönlichkeit") }, { open = false; persona = true })
+            DropdownMenuItem({ Text(tr("KI-Schnittstellen", "AI providers")) }, { open = false; providers = true })
+            DropdownMenuItem({ Text(tr("Spracheingabe", "Voice input")) }, { open = false; speech = true })
+            DropdownMenuItem({ Text(tr("Telefonieren", "Calls")) }, { open = false; calls = true })
+            DropdownMenuItem({ Text(tr("Gedächtnis", "Memory")) }, { open = false; memory = true })
+            DropdownMenuItem({ Text(tr("Persönlichkeit", "Personality")) }, { open = false; persona = true })
+            DropdownMenuItem({ Text(if (Language.current == Language.EN) "Language" else "Sprache / Language") }, { open = false; language = true })
             DropdownMenuItem({ Text("Backup") }, { open = false; backup = true })
         }
     }
@@ -270,12 +279,19 @@ private fun SettingsMenu(onProvidersClosed: () -> Unit = {}) {
     if (calls) CallDialog { calls = false }
     if (memory) MemoryDialog { memory = false }
     if (backup) BackupDialog { backup = false }
-    if (persona) ChoiceDialog("Persönlichkeit", "So redet die KI in allen Chats. Was sie tut und darf, bleibt gleich.", Persona.entries, Agent.persona, Persona::title, { persona = false }, Persona::note) { Agent.choosePersona(ctx, it) }
+    if (language) ChoiceDialog(
+        tr("Sprache", "Language"), tr("Gilt für die App, die Antworten der KI, das Diktieren und das Telefonieren. Deine Einträge bleiben, wie sie sind.", "Applies to the app, the AI's answers, dictation and calls. Your entries stay as they are."),
+        Language.entries, Language.current, Language::title, { language = false },
+    ) {
+        Language.choose(ctx, it)
+        (ctx as? Activity)?.recreate() // zeichnet alles neu, auch die Datumsauswahl
+    }
+    if (persona) ChoiceDialog(tr("Persönlichkeit", "Personality"), tr("So redet die KI in allen Chats. Was sie tut und darf, bleibt gleich.", "This is how the AI talks in all chats. What it does and may do stays the same."), Persona.entries, Agent.persona, Persona::title, { persona = false }, Persona::note) { Agent.choosePersona(ctx, it) }
 }
 
 @Composable
 private fun DeleteButton(kind: String, id: Int) =
-    IconButton({ delete("Gelöscht") { Store.remove(kind, id) } }) { Icon(Icons.Default.Delete, "Löschen") }
+    IconButton({ delete(tr("Gelöscht", "Deleted")) { Store.remove(kind, id) } }) { Icon(Icons.Default.Delete, tr("Löschen", "Delete")) }
 
 /** Zuletzt in der Oberfläche Gelöschtes oder Geändertes, das die Snackbar gerade zum Zurückholen anbietet. */
 private var deleted by mutableStateOf<Pair<String, List<Change>>?>(null)
@@ -288,16 +304,16 @@ private fun delete(message: String, block: () -> Unit) {
 }
 
 private fun undone(ctx: Context, all: Boolean) {
-    if (!all) Toast.makeText(ctx, "Inzwischen erneut Geändertes blieb, wie es ist", Toast.LENGTH_LONG).show()
+    if (!all) Toast.makeText(ctx, tr("Inzwischen erneut Geändertes blieb, wie es ist", "Anything changed again since then was left as it is"), Toast.LENGTH_LONG).show()
 }
 
 @Composable
-private fun Confirm(title: String, text: String, onDismiss: () -> Unit, yes: String = "Löschen", onYes: () -> Unit) = AlertDialog(
+private fun Confirm(title: String, text: String, onDismiss: () -> Unit, yes: String = tr("Löschen", "Delete"), onYes: () -> Unit) = AlertDialog(
     onDismissRequest = onDismiss,
     title = { Text(title) },
     text = { Text(text) },
     confirmButton = { TextButton({ onDismiss(); onYes() }) { Text(yes) } },
-    dismissButton = { TextButton(onDismiss) { Text("Abbrechen") } },
+    dismissButton = { TextButton(onDismiss) { Text(tr("Abbrechen", "Cancel")) } },
 )
 
 // ---------- Chat ----------
@@ -321,12 +337,12 @@ private fun ChatTab() {
 @Composable
 private fun ChatList(current: Chat, act: (() -> Unit) -> Unit) {
     Text("Chats", Modifier.padding(start = 28.dp, top = 20.dp, bottom = 12.dp), style = MaterialTheme.typography.titleLarge)
-    NavigationDrawerItem({ Text("Neuer Chat") }, false, { act(Agent::newChat) }, Modifier.padding(horizontal = 12.dp), icon = { Icon(Icons.Default.Add, null) })
+    NavigationDrawerItem({ Text(tr("Neuer Chat", "New chat")) }, false, { act(Agent::newChat) }, Modifier.padding(horizontal = 12.dp), icon = { Icon(Icons.Default.Add, null) })
     HorizontalDivider(Modifier.padding(horizontal = 28.dp, vertical = 8.dp))
     LazyColumn(contentPadding = PaddingValues(horizontal = 12.dp)) {
         items(Agent.chats.sortedByDescending { it.updated }) { c ->
             NavigationDrawerItem(
-                { Text(c.title.ifBlank { "Ohne Titel" }, maxLines = 1, overflow = TextOverflow.Ellipsis) }, c == current, { act { Agent.open(c) } },
+                { Text(c.title.ifBlank { tr("Ohne Titel", "Untitled") }, maxLines = 1, overflow = TextOverflow.Ellipsis) }, c == current, { act { Agent.open(c) } },
                 badge = { if (c.busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) else Text(dayLabel(LocalDateTime.ofInstant(Instant.ofEpochMilli(c.updated), ZoneId.systemDefault()))) },
             )
         }
@@ -347,7 +363,7 @@ private fun ChatView(chat: Chat, onList: () -> Unit) {
     val call = { Call.missing(ctx).let { if (it.isEmpty()) Call.start(ctx, chat) else loading = it } }
     var afterwards by remember { mutableStateOf(dictate) }
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) afterwards() else Toast.makeText(ctx, "Ohne Mikrofon-Berechtigung keine Spracheingabe", Toast.LENGTH_SHORT).show()
+        if (granted) afterwards() else Toast.makeText(ctx, tr("Ohne Mikrofon-Berechtigung keine Spracheingabe", "No voice input without microphone permission"), Toast.LENGTH_SHORT).show()
     }
     fun withMic(action: () -> Unit) {
         if (ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) return action()
@@ -368,18 +384,18 @@ private fun ChatView(chat: Chat, onList: () -> Unit) {
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onList) { Icon(Icons.Default.Menu, "Alle Chats") }
-            Text(chat.title.ifBlank { "Neuer Chat" }, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            IconButton(Agent::newChat, enabled = chat.history.isNotEmpty()) { Icon(Icons.Default.Add, "Neuer Chat") }
+            IconButton(onList) { Icon(Icons.Default.Menu, tr("Alle Chats", "All chats")) }
+            Text(chat.title.ifBlank { tr("Neuer Chat", "New chat") }, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            IconButton(Agent::newChat, enabled = chat.history.isNotEmpty()) { Icon(Icons.Default.Add, tr("Neuer Chat", "New chat")) }
             Box {
-                IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Mehr") }
+                IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, tr("Mehr", "More")) }
                 DropdownMenu(menu, { menu = false }) {
                     // Nicht während der Agent arbeitet: Umbenennen würde einen halben Durchlauf speichern, nach dem Löschen legte er den Chat wieder an
                     val idle = chat in Agent.chats && !chat.busy
-                    DropdownMenuItem({ Text("Umbenennen") }, { menu = false; renaming = true }, enabled = idle)
-                    DropdownMenuItem({ Text("Chat löschen") }, { menu = false; deleting = true }, enabled = idle)
-                    DropdownMenuItem({ Text("Kontextfenster") }, { menu = false; sizing = true }, enabled = !chat.busy)
-                    DropdownMenuItem({ Text("Denkaufwand") }, { menu = false; thinking = true }, enabled = !chat.busy)
+                    DropdownMenuItem({ Text(tr("Umbenennen", "Rename")) }, { menu = false; renaming = true }, enabled = idle)
+                    DropdownMenuItem({ Text(tr("Chat löschen", "Delete chat")) }, { menu = false; deleting = true }, enabled = idle)
+                    DropdownMenuItem({ Text(tr("Kontextfenster", "Context window")) }, { menu = false; sizing = true }, enabled = !chat.busy)
+                    DropdownMenuItem({ Text(tr("Denkaufwand", "Reasoning effort")) }, { menu = false; thinking = true }, enabled = !chat.busy)
                 }
             }
             // Nach dem Einrichten gleich das Modell wählen lassen
@@ -387,8 +403,8 @@ private fun ChatView(chat: Chat, onList: () -> Unit) {
         }
         AssistChip(
             pickModel, enabled = !chat.busy, modifier = Modifier.padding(horizontal = 12.dp),
-            label = { Text(if (provider == null) "Modell auswählen" else "${chat.model?.id} · ${provider.name}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            trailingIcon = { Icon(Icons.Default.ArrowDropDown, "Modell wechseln") },
+            label = { Text(if (provider == null) tr("Modell auswählen", "Choose a model") else "${chat.model?.id} · ${provider.name}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            trailingIcon = { Icon(Icons.Default.ArrowDropDown, tr("Modell wechseln", "Change model")) },
         )
         LazyColumn(Modifier.weight(1f), state = list, contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             itemsIndexed(chat.history) { i, m ->
@@ -401,55 +417,58 @@ private fun ChatView(chat: Chat, onList: () -> Unit) {
         if (chat.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         chat.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
         if (!chat.busy) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (chat.unanswered) AssistChip({ if (provider == null) pickModel() else chat.retry(ctx) }, { Text("Nochmal versuchen") }, leadingIcon = { Icon(Icons.Default.Refresh, null) })
+            if (chat.unanswered) AssistChip({ if (provider == null) pickModel() else chat.retry(ctx) }, { Text(tr("Nochmal versuchen", "Try again")) }, leadingIcon = { Icon(Icons.Default.Refresh, null) })
             val n = chat.changes.map { it.id }.distinct().size
-            if (n > 0) AssistChip({ undone(ctx, chat.undoChanges()) }, { Text(if (n == 1) "Eine Änderung rückgängig machen" else "$n Änderungen rückgängig machen") }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.ArrowBack, null) })
+            if (n > 0) AssistChip({ undone(ctx, chat.undoChanges()) }, { Text(if (n == 1) tr("Eine Änderung rückgängig machen", "Undo one change") else tr("$n Änderungen rückgängig machen", "Undo $n changes")) }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.ArrowBack, null) })
         }
         image?.let {
-            InputChip(true, { image = null }, { Text("Bild angehängt") }, Modifier.padding(start = 12.dp),
-                trailingIcon = { Icon(Icons.Default.Close, "Bild entfernen") })
+            InputChip(true, { image = null }, { Text(tr("Bild angehängt", "Image attached")) }, Modifier.padding(start = 12.dp),
+                trailingIcon = { Icon(Icons.Default.Close, tr("Bild entfernen", "Remove image")) })
         }
         Voice.status?.let { Text(it, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp)) }
         Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton({ pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
-                Icon(Icons.Default.AddCircle, "Bild anhängen")
+                Icon(Icons.Default.AddCircle, tr("Bild anhängen", "Attach image"))
             }
             IconButton({ withMic(dictate) }) {
                 Icon(
                     painterResource(android.R.drawable.ic_btn_speak_now),
-                    if (Voice.recording) "Aufnahme beenden" else "Spracheingabe",
+                    if (Voice.recording) tr("Aufnahme beenden", "Stop recording") else tr("Spracheingabe", "Voice input"),
                     tint = if (Voice.recording) MaterialTheme.colorScheme.error else LocalContentColor.current,
                 )
             }
-            OutlinedTextField(input, { input = it }, Modifier.weight(1f), placeholder = { Text("Nachricht…") }, maxLines = 5)
-            if (chat.busy) IconButton(chat::stop) { Icon(Icons.Default.Close, "Stoppen") }
+            OutlinedTextField(input, { input = it }, Modifier.weight(1f), placeholder = { Text(tr("Nachricht…", "Message…")) }, maxLines = 5)
+            if (chat.busy) IconButton(chat::stop) { Icon(Icons.Default.Close, tr("Stoppen", "Stop")) }
             // Solange nichts getippt ist, steht hier der Hörer statt eines ausgegrauten „Senden“
-            else if (input.isBlank() && image == null) IconButton({ if (Agent.provider(Call.model(chat)) == null) pickModel() else withMic(call) }, enabled = Voice.status == null) { Icon(Icons.Default.Call, "Mit der KI telefonieren") }
+            else if (input.isBlank() && image == null) IconButton({ if (Agent.provider(Call.model(chat)) == null) pickModel() else withMic(call) }, enabled = Voice.status == null) { Icon(Icons.Default.Call, tr("Mit der KI telefonieren", "Call the AI")) }
             else IconButton({ if (provider == null) pickModel() else { chat.send(ctx, input.trim(), image); input = ""; image = null } }) {
-                Icon(Icons.AutoMirrored.Filled.Send, "Senden")
+                Icon(Icons.AutoMirrored.Filled.Send, tr("Senden", "Send"))
             }
         }
     }
     // Nach dem Einrichten gleich das Modell wählen lassen
     if (settings) ProvidersDialog { settings = false; if (provider == null && Agent.providers.isNotEmpty()) picking = true }
-    if (picking) ModelDialog("Modell für diesen Chat", chat.model, { picking = false }) { chat.choose(ctx, it) }
-    if (loading.isNotEmpty()) Confirm("Zum Telefonieren laden?", "Einmalig ${loading.sumOf { it.sizeMb }} MB (${loading.joinToString(" und ") { it.title }}), am besten im WLAN. Danach laufen Erkennung und Stimme auf dem Handy, an den KI-Anbieter geht nur der Text.", { loading = emptyList() }, "Laden") { Call.start(ctx, chat) }
+    if (picking) ModelDialog(tr("Modell für diesen Chat", "Model for this chat"), chat.model, { picking = false }) { chat.choose(ctx, it) }
+    if (loading.isNotEmpty()) Confirm(tr("Zum Telefonieren laden?", "Download for calls?"), tr(
+        "Einmalig ${loading.sumOf { it.sizeMb }} MB (${loading.joinToString(" und ") { it.title }}), am besten im WLAN. Danach laufen Erkennung und Stimme auf dem Handy, an den KI-Anbieter geht nur der Text.",
+        "${loading.sumOf { it.sizeMb }} MB once (${loading.joinToString(" and ") { it.title }}), preferably over Wi-Fi. After that, speech recognition and the voice run on your phone; only the text goes to the AI provider.",
+    ), { loading = emptyList() }, tr("Laden", "Download")) { Call.start(ctx, chat) }
     if (sizing) {
         // Höchstens so viel, wie das Modell kann
         val max = chat.modelLimit
         val current = minOf(chat.context, max)
         val sizes = (listOf(8_000, 32_000, 128_000, 200_000, 500_000).filter { it < max } + max + current).distinct().sorted()
-        ChoiceDialog("Kontextfenster", "So viel Verlauf dieses Chats sieht die KI. Mehr Kontext kostet bei langen Chats mehr und dauert länger.", sizes, current, ::tokens, { sizing = false }) {
+        ChoiceDialog(tr("Kontextfenster", "Context window"), tr("So viel Verlauf dieses Chats sieht die KI. Mehr Kontext kostet bei langen Chats mehr und dauert länger.", "This is how much of this chat's history the AI sees. In long chats, more context costs more and takes longer."), sizes, current, ::tokens, { sizing = false }) {
             chat.context = it
             chat.save(chat.updated)
         }
     }
     if (thinking) ChoiceDialog(
-        "Denkaufwand", "Wie lange die KI in diesem Chat nachdenkt. Mehr dauert länger und kostet mehr. Nicht jedes Modell kann das: Meldet der Anbieter einen Fehler, wähle Standard oder Aus.",
+        tr("Denkaufwand", "Reasoning effort"), tr("Wie lange die KI in diesem Chat nachdenkt. Mehr dauert länger und kostet mehr. Nicht jedes Modell kann das: Meldet der Anbieter einen Fehler, wähle Standard oder Aus.", "How long the AI thinks in this chat. More takes longer and costs more. Not every model supports this: if the provider reports an error, choose Standard or Off."),
         Effort.entries, chat.effort, Effort::title, { thinking = false },
     ) { chat.chooseEffort(ctx, it) }
-    if (renaming) NameDialog("Chat umbenennen", chat.title, { renaming = false }) { chat.title = it; chat.save(chat.updated) }
-    if (deleting) Confirm("Chat löschen?", "„${chat.title.ifBlank { "Ohne Titel" }}“ wird gelöscht. Deine Listen, Termine und Notizen bleiben erhalten.", { deleting = false }) {
+    if (renaming) NameDialog(tr("Chat umbenennen", "Rename chat"), chat.title, { renaming = false }) { chat.title = it; chat.save(chat.updated) }
+    if (deleting) Confirm(tr("Chat löschen?", "Delete chat?"), tr("„${chat.title.ifBlank { "Ohne Titel" }}“ wird gelöscht. Deine Listen, Termine und Notizen bleiben erhalten.", "“${chat.title.ifBlank { "Untitled" }}” will be deleted. Your lists, events and notes are kept."), { deleting = false }) {
         if (!chat.busy) Agent.delete(chat)
     }
 }
@@ -470,7 +489,7 @@ private fun Bubble(m: JSONObject, trusted: (String) -> Boolean) {
                     val bmp = remember(url) {
                         runCatching { Base64.decode(url.substringAfter(','), Base64.DEFAULT).let { BitmapFactory.decodeByteArray(it, 0, it.size).asImageBitmap() } }.getOrNull()
                     }
-                    bmp?.let { Image(it, "Gesendetes Bild", Modifier.padding(6.dp).heightIn(max = 220.dp).clip(MaterialTheme.shapes.medium)) }
+                    bmp?.let { Image(it, tr("Gesendetes Bild", "Sent image"), Modifier.padding(6.dp).heightIn(max = 220.dp).clip(MaterialTheme.shapes.medium)) }
                 }
                 if (!text.isNullOrBlank()) Text(text, Modifier.padding(10.dp))
             }
@@ -486,7 +505,7 @@ private fun Bubble(m: JSONObject, trusted: (String) -> Boolean) {
         }
         "tool" -> {
             // Die Zeile darüber nennt nur das Werkzeug: Ohne diesen Hinweis sähe eine Absage aus wie erledigt
-            if (content != null && (content == "Nicht gefunden" || listOf("Fehler: ", "Keine Treffer").any(content::startsWith))) {
+            if (content != null && failed(content)) {
                 Text(content, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 return
             }
@@ -496,9 +515,9 @@ private fun Bubble(m: JSONObject, trusted: (String) -> Boolean) {
                 try {
                     ctx.startActivity(viewIntent(Uri.parse(file.getString("uri")), file.getString("mime")))
                 } catch (_: Exception) { // auch SecurityException: Die Datei ist inzwischen gelöscht
-                    Toast.makeText(ctx, "Datei gelöscht oder keine App zum Öffnen", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(ctx, tr("Datei gelöscht oder keine App zum Öffnen", "File deleted or no app to open it"), Toast.LENGTH_SHORT).show()
                 }
-            }, label = { Text("Öffnen: " + file.getString("saved")) }, leadingIcon = { Icon(Icons.Default.Share, null) })
+            }, label = { Text(tr("Öffnen: ", "Open: ") + file.getString("saved")) }, leadingIcon = { Icon(Icons.Default.Share, null) })
         }
     }
 }
@@ -512,21 +531,21 @@ private fun Sources(links: List<WebLink>) {
     var all by remember { mutableStateOf(false) }
     val shown = if (all) links else links.take(maxOf(3, links.count { it.read }))
     Column(Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) {
-        Text("Aus dem Web", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(tr("Aus dem Web", "From the web"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         shown.forEach { l ->
             Text(
-                l.title, Modifier.fillMaxWidth().heightIn(min = 40.dp).clickable(onClickLabel = "Im Browser öffnen", role = Role.Button) {
+                l.title, Modifier.fillMaxWidth().heightIn(min = 40.dp).clickable(onClickLabel = tr("Im Browser öffnen", "Open in browser"), role = Role.Button) {
                     // wirft, wenn keine App Webseiten öffnen kann
-                    runCatching { browser.openUri(l.url) }.onFailure { Toast.makeText(ctx, "Kein Browser gefunden", Toast.LENGTH_SHORT).show() }
+                    runCatching { browser.openUri(l.url) }.onFailure { Toast.makeText(ctx, tr("Kein Browser gefunden", "No browser found"), Toast.LENGTH_SHORT).show() }
                 }.wrapContentHeight(),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary, textDecoration = TextDecoration.Underline, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
-        if (links.size > shown.size) TextButton({ all = true }) { Text("Alle ${links.size} zeigen") }
+        if (links.size > shown.size) TextButton({ all = true }) { Text(tr("Alle ${links.size} zeigen", "Show all ${links.size}")) }
     }
 }
 
-private fun tokens(n: Int) = "%,d Tokens".format(Locale.GERMAN, n)
+private fun tokens(n: Int) = tr("%,d Tokens", "%,d tokens").format(Language.current.locale, n)
 
 /** Modelle aller Schnittstellen zur Auswahl. */
 @Composable
@@ -543,7 +562,7 @@ private fun ModelDialog(title: String, current: Model?, onDismiss: () -> Unit, o
         title = { Text(title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(query, { query = it }, label = { Text("Suchen oder Name eingeben") }, singleLine = true)
+                OutlinedTextField(query, { query = it }, label = { Text(tr("Suchen oder Name eingeben", "Search or enter a name")) }, singleLine = true)
                 LazyColumn {
                     Agent.providers.forEach { p ->
                         val found = results[p.id]
@@ -551,17 +570,17 @@ private fun ModelDialog(title: String, current: Model?, onDismiss: () -> Unit, o
                         item {
                             Text(p.name, Modifier.padding(top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                             if (found == null) LinearProgressIndicator(Modifier.fillMaxWidth())
-                            else if (found.isFailure) Text("Liste nicht geladen: ${found.exceptionOrNull()?.message}. Du kannst den Modellnamen oben eingeben.", color = MaterialTheme.colorScheme.error)
-                            else if (hits.isEmpty()) Text("Kein Modell gefunden.")
+                            else if (found.isFailure) Text(tr("Liste nicht geladen: ${found.exceptionOrNull()?.message}. Du kannst den Modellnamen oben eingeben.", "List not loaded: ${found.exceptionOrNull()?.message}. You can type the model name above."), color = MaterialTheme.colorScheme.error)
+                            else if (hits.isEmpty()) Text(tr("Kein Modell gefunden.", "No model found."))
                         }
                         items(hits) { ModelRow(it.id, if (it.context > 0) tokens(it.context) else "", it.provider == current?.provider && it.id == current?.id) { pick(it) } }
                         // Für Anbieter ohne (vollständige) Liste
-                        if (q.isNotEmpty() && hits.none { it.id == q }) item { ModelRow("„$q“ verwenden", "Name von Hand", false) { pick(Model(p.id, q, 0)) } }
+                        if (q.isNotEmpty() && hits.none { it.id == q }) item { ModelRow(tr("„$q“ verwenden", "Use “$q”"), tr("Name von Hand", "Name entered by hand"), false) { pick(Model(p.id, q, 0)) } }
                     }
                 }
             }
         },
-        confirmButton = { TextButton(onDismiss) { Text("Abbrechen") } },
+        confirmButton = { TextButton(onDismiss) { Text(tr("Abbrechen", "Cancel")) } },
     )
 }
 
@@ -569,7 +588,7 @@ private fun ModelDialog(title: String, current: Model?, onDismiss: () -> Unit, o
 private fun ModelRow(name: String, detail: String, selected: Boolean, onClick: () -> Unit) = ListItem(
     headlineContent = { Text(name) },
     supportingContent = textOrNull(detail),
-    trailingContent = if (selected) { { Icon(Icons.Default.Check, "Ausgewählt") } } else null,
+    trailingContent = if (selected) { { Icon(Icons.Default.Check, tr("Ausgewählt", "Selected")) } } else null,
     modifier = Modifier.clickable(onClick = onClick),
     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
 )
@@ -585,10 +604,10 @@ private fun SpeechDialog(onDismiss: () -> Unit) {
     fun select(m: SpeechModel) { Voice.select(ctx, m); selected = m }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Spracheingabe") },
+        title = { Text(tr("Spracheingabe", "Voice input")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("Dein Handy: %.1f GB Arbeitsspeicher, %d Kerne, %.1f GB frei".format(Locale.GERMAN, phone.ramMb / 1024.0, phone.cores, phone.freeMb / 1000.0))
+                Text(tr("Dein Handy: %.1f GB Arbeitsspeicher, %d Kerne, %.1f GB frei", "Your phone: %.1f GB memory, %d cores, %.1f GB free").format(Language.current.locale, phone.ramMb / 1024.0, phone.cores, phone.freeMb / 1000.0))
                 SpeechModel.entries.forEach { m ->
                     val downloaded = remember(phone) { m.path(ctx).exists() }
                     val problem = m.problem(phone, downloaded)
@@ -600,19 +619,19 @@ private fun SpeechDialog(onDismiss: () -> Unit) {
                             RadioButton(m == selected, null, enabled = idle)
                             Column(Modifier.padding(start = 12.dp)) {
                                 Text(m.title, style = MaterialTheme.typography.bodyLarge)
-                                Text("${m.note} · " + if (downloaded) "geladen" else "${m.sizeMb} MB Download", style = MaterialTheme.typography.bodySmall)
+                                Text("${m.note} · " + if (downloaded) tr("geladen", "downloaded") else "${m.sizeMb} MB Download", style = MaterialTheme.typography.bodySmall)
                                 problem?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
                             }
                         }
-                        if (downloaded && m != selected) IconButton({ m.path(ctx).delete(); phone = Phone.read(ctx) }, enabled = idle) { Icon(Icons.Default.Delete, "${m.title} vom Handy löschen") }
+                        if (downloaded && m != selected) IconButton({ m.path(ctx).delete(); phone = Phone.read(ctx) }, enabled = idle) { Icon(Icons.Default.Delete, tr("${m.title} vom Handy löschen", "Delete ${m.title} from the phone")) }
                     }
                 }
-                Text("Ein neues Modell lädt beim nächsten Diktat, am besten im WLAN.", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall)
+                Text(tr("Ein neues Modell lädt beim nächsten Diktat, am besten im WLAN.", "A new model is downloaded the next time you dictate, preferably over Wi-Fi."), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall)
             }
         },
-        confirmButton = { TextButton(onDismiss) { Text("Fertig") } },
+        confirmButton = { TextButton(onDismiss) { Text(tr("Fertig", "Done")) } },
     )
-    risky?.let { m -> Confirm("${m.title} trotzdem verwenden?", m.problem(phone, m.path(ctx).exists()).orEmpty(), { risky = null }, "Trotzdem verwenden") { select(m) } }
+    risky?.let { m -> Confirm(tr("${m.title} trotzdem verwenden?", "Use ${m.title} anyway?"), m.problem(phone, m.path(ctx).exists()).orEmpty(), { risky = null }, tr("Trotzdem verwenden", "Use anyway")) { select(m) } }
 }
 
 /** Stimme und Modell fürs Telefonieren. */
@@ -625,11 +644,11 @@ private fun CallDialog(onDismiss: () -> Unit) {
     val own = Agent.callModel?.takeIf { Agent.provider(it) != null }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Telefonieren") },
+        title = { Text(tr("Telefonieren", "Calls")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("Der Hörer im Chat startet ein Gespräch. Wie die KI redet, stellst du unter Persönlichkeit ein.")
-                Text("Stimme", Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleSmall)
+                Text(tr("Der Hörer im Chat startet ein Gespräch. Wie die KI redet, stellst du unter Persönlichkeit ein.", "The phone icon in the chat starts a call. You can set how the AI talks under Personality."))
+                Text(tr("Stimme", "Voice"), Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleSmall)
                 CallVoice.entries.forEach { v ->
                     Row(Modifier.fillMaxWidth().selectable(v == voice, role = Role.RadioButton) { Tts.choose(ctx, v); voice = v }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(v == voice, null)
@@ -639,25 +658,25 @@ private fun CallDialog(onDismiss: () -> Unit) {
                         }
                     }
                 }
-                Text("KI-Modell", Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleSmall)
-                ModelRow("Wie im Chat", "", own == null) { Agent.chooseCallModel(ctx, null) }
-                ModelRow(own?.id ?: "Eigenes Modell wählen", if (own == null) "Ein schnelles Modell ohne langes Nachdenken verkürzt die Pausen" else "${Agent.provider(own)?.name} · Antippen zum Ändern", own != null) { picking = true }
-                Text("Denkaufwand", Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleSmall)
-                ModelRow(effortTitle(Agent.callEffort), "Weniger Nachdenken heißt kürzere Pausen · Antippen zum Ändern", false) { thinking = true }
-                if (Voice.model(ctx) != SpeechModel.PARAKEET) Text("Am schnellsten und genauesten versteht dich meist Parakeet v3 (⚙ → Spracheingabe).", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall)
+                Text(tr("KI-Modell", "AI model"), Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleSmall)
+                ModelRow(tr("Wie im Chat", "Same as in the chat"), "", own == null) { Agent.chooseCallModel(ctx, null) }
+                ModelRow(own?.id ?: tr("Eigenes Modell wählen", "Choose a separate model"), if (own == null) tr("Ein schnelles Modell ohne langes Nachdenken verkürzt die Pausen", "A fast model that does not think for long shortens the pauses") else "${Agent.provider(own)?.name} · " + tr("Antippen zum Ändern", "Tap to change"), own != null) { picking = true }
+                Text(tr("Denkaufwand", "Reasoning effort"), Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleSmall)
+                ModelRow(effortTitle(Agent.callEffort), tr("Weniger Nachdenken heißt kürzere Pausen · Antippen zum Ändern", "Less thinking means shorter pauses · Tap to change"), false) { thinking = true }
+                if (Voice.model(ctx) != SpeechModel.PARAKEET) Text(tr("Am schnellsten und genauesten versteht dich meist Parakeet v3 (⚙ → Spracheingabe).", "Parakeet v3 usually understands you fastest and most accurately (⚙ → Voice input)."), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall)
             }
         },
-        confirmButton = { TextButton(onDismiss) { Text("Fertig") } },
+        confirmButton = { TextButton(onDismiss) { Text(tr("Fertig", "Done")) } },
     )
-    if (picking) ModelDialog("Modell fürs Telefonieren", own, { picking = false }) { Agent.chooseCallModel(ctx, it) }
+    if (picking) ModelDialog(tr("Modell fürs Telefonieren", "Model for calls"), own, { picking = false }) { Agent.chooseCallModel(ctx, it) }
     if (thinking) ChoiceDialog(
-        "Denkaufwand am Telefon", "Wie lange die KI vor einer Antwort nachdenkt. Nicht jedes Modell kann das: Meldet der Anbieter einen Fehler, wähle Automatisch oder Standard.",
+        tr("Denkaufwand am Telefon", "Reasoning effort in calls"), tr("Wie lange die KI vor einer Antwort nachdenkt. Nicht jedes Modell kann das: Meldet der Anbieter einen Fehler, wähle Automatisch oder Standard.", "How long the AI thinks before answering. Not every model supports this: if the provider reports an error, choose Automatic or Standard."),
         listOf(null) + Effort.entries, Agent.callEffort, ::effortTitle, { thinking = false },
-        { if (it == null) "Wie im Chat, bei eigenem Modell Standard" else if (it == Effort.OFF) "Am schnellsten, für schwere Aufgaben weniger gründlich" else "" },
+        { if (it == null) tr("Wie im Chat, bei eigenem Modell Standard", "Same as in the chat, Standard for a separate model") else if (it == Effort.OFF) tr("Am schnellsten, für schwere Aufgaben weniger gründlich", "Fastest, less thorough for difficult tasks") else "" },
     ) { Agent.chooseCallEffort(ctx, it) }
 }
 
-private fun effortTitle(e: Effort?) = e?.title ?: "Automatisch"
+private fun effortTitle(e: Effort?) = e?.title ?: tr("Automatisch", "Automatic")
 
 /** Das laufende Telefonat, bildschirmfüllend über der App. */
 @Composable
@@ -673,9 +692,9 @@ private fun CallScreen() {
         else -> MaterialTheme.colorScheme.primary
     }
     val hint = when (state) {
-        Call.State.LISTENING -> if (Call.muted) null else "Antippen, wenn du fertig bist"
-        Call.State.THINKING -> "Antippen zum Abbrechen"
-        Call.State.SPEAKING -> "Antippen zum Unterbrechen"
+        Call.State.LISTENING -> if (Call.muted) null else tr("Antippen, wenn du fertig bist", "Tap when you are done")
+        Call.State.THINKING -> tr("Antippen zum Abbrechen", "Tap to cancel")
+        Call.State.SPEAKING -> tr("Antippen zum Unterbrechen", "Tap to interrupt")
         Call.State.LOADING -> null
     }
     val circle = @Composable { m: Modifier ->
@@ -689,7 +708,7 @@ private fun CallScreen() {
             Text(
                 when (state) {
                     Call.State.LOADING -> Voice.status
-                    Call.State.LISTENING -> if (Call.muted) "Stumm" else null
+                    Call.State.LISTENING -> if (Call.muted) tr("Stumm", "Muted") else null
                     Call.State.THINKING -> Call.doing
                     Call.State.SPEAKING -> null
                 } ?: state.title,
@@ -702,14 +721,14 @@ private fun CallScreen() {
     LaunchedEffect(Call.said) { scroll.animateScrollTo(scroll.maxValue) }
     val words = @Composable { m: Modifier ->
         Column(m.verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (Call.heard.isNotEmpty()) Text("Du: ${Call.heard}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (Call.said.isNotBlank()) Text(remember(Call.said) { markdown("KI: ${Call.said.trim()}") })
+            if (Call.heard.isNotEmpty()) Text(tr("Du: ${Call.heard}", "You: ${Call.heard}"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (Call.said.isNotBlank()) Text(remember(Call.said) { markdown(tr("KI", "AI") + ": ${Call.said.trim()}") })
         }
     }
     val buttons = @Composable {
         Row(Modifier.padding(top = 24.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            if (state != Call.State.LOADING) OutlinedButton({ Call.muted = !Call.muted }) { Text(if (Call.muted) "Ton an" else "Stumm") }
-            Button({ Call.hangUp() }, colors = ButtonDefaults.buttonColors(MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.onError)) { Text(if (state == Call.State.LOADING) "Abbrechen" else "Auflegen") }
+            if (state != Call.State.LOADING) OutlinedButton({ Call.muted = !Call.muted }) { Text(if (Call.muted) tr("Ton an", "Unmute") else tr("Stumm", "Mute")) }
+            Button({ Call.hangUp() }, colors = ButtonDefaults.buttonColors(MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.onError)) { Text(if (state == Call.State.LOADING) tr("Abbrechen", "Cancel") else tr("Auflegen", "Hang up")) }
         }
     }
     Surface(Modifier.fillMaxSize()) {
@@ -735,25 +754,25 @@ private fun MemoryDialog(onDismiss: () -> Unit) {
     var editing by remember { mutableStateOf<JSONObject?>(null) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Gedächtnis") },
+        title = { Text(tr("Gedächtnis", "Memory")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("Das weiß die KI in jedem Chat über dich, z. B. „Ich esse vegetarisch“. Es geht mit jeder Nachricht an den KI-Anbieter.")
+                Text(tr("Das weiß die KI in jedem Chat über dich, z. B. „Ich esse vegetarisch“. Es geht mit jeder Nachricht an den KI-Anbieter.", "This is what the AI knows about you in every chat, e.g. “I'm vegetarian”. It is sent to the AI provider with every message."))
                 entries.forEach { e ->
                     ListItem(
                         headlineContent = { Text(e.getString("text")) },
-                        trailingContent = { IconButton({ delete("Aus dem Gedächtnis gelöscht") { Store.remove("memory", e.getInt("id")) } }) { Icon(Icons.Default.Delete, "Vergessen") } },
-                        modifier = Modifier.clickable(onClickLabel = "Bearbeiten") { editing = e },
+                        trailingContent = { IconButton({ delete(tr("Aus dem Gedächtnis gelöscht", "Deleted from memory")) { Store.remove("memory", e.getInt("id")) } }) { Icon(Icons.Default.Delete, tr("Vergessen", "Forget")) } },
+                        modifier = Modifier.clickable(onClickLabel = tr("Bearbeiten", "Edit")) { editing = e },
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     )
                 }
-                TextButton({ editing = JSONObject() }) { Icon(Icons.Default.Add, null); Text("Hinzufügen", Modifier.padding(start = 8.dp)) }
+                TextButton({ editing = JSONObject() }) { Icon(Icons.Default.Add, null); Text(tr("Hinzufügen", "Add"), Modifier.padding(start = 8.dp)) }
             }
         },
-        confirmButton = { TextButton(onDismiss) { Text("Fertig") } },
+        confirmButton = { TextButton(onDismiss) { Text(tr("Fertig", "Done")) } },
     )
     editing?.let { e ->
-        NameDialog("Das soll die KI wissen", e.optString("text"), { editing = null }, "Text", MAX_MEMORY) { upsert("memory", e, JSONObject().put("text", it)) }
+        NameDialog(tr("Das soll die KI wissen", "The AI should know this"), e.optString("text"), { editing = null }, "Text", MAX_MEMORY) { upsert("memory", e, JSONObject().put("text", it)) }
     }
 }
 
@@ -774,36 +793,36 @@ private fun BackupDialog(onDismiss: () -> Unit) {
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         if (uri != null) work {
             withContext(Dispatchers.IO) { Backup.save(ctx, uri) }
-            say("Backup gespeichert")
+            say(tr("Backup gespeichert", "Backup saved"))
             onDismiss()
         }
     }
     val load = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) work { found = withContext(Dispatchers.IO) { Backup.read(ctx, ctx.contentResolver.openInputStream(uri) ?: error("Datei lässt sich nicht öffnen")) } }
+        if (uri != null) work { found = withContext(Dispatchers.IO) { Backup.read(ctx, ctx.contentResolver.openInputStream(uri) ?: error(tr("Datei lässt sich nicht öffnen", "The file cannot be opened"))) } }
     }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Backup") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Speichert alle Einträge, Chats und Einstellungen in einer Datei, z. B. für ein neues Handy. API-Keys sind nicht dabei.")
-                Text("Die Datei ist nicht verschlüsselt: Wer sie hat, kann deine Notizen und Chats lesen.")
+                Text(tr("Speichert alle Einträge, Chats und Einstellungen in einer Datei, z. B. für ein neues Handy. API-Keys sind nicht dabei.", "Saves all entries, chats and settings in one file, e.g. for a new phone. API keys are not included."))
+                Text(tr("Die Datei ist nicht verschlüsselt: Wer sie hat, kann deine Notizen und Chats lesen.", "The file is not encrypted: anyone who has it can read your notes and chats."))
                 // Dateitypen vergibt jede Cloud anders, deshalb alle erlauben
-                Button({ save.launch("Tellday-${LocalDate.now()}.zip") }, Modifier.fillMaxWidth(), enabled = !working) { Text("Backup speichern") }
-                OutlinedButton({ load.launch(arrayOf("*/*")) }, Modifier.fillMaxWidth(), enabled = !working) { Text("Backup einlesen") }
+                Button({ save.launch("Tellday-${LocalDate.now()}.zip") }, Modifier.fillMaxWidth(), enabled = !working) { Text(tr("Backup speichern", "Save backup")) }
+                OutlinedButton({ load.launch(arrayOf("*/*")) }, Modifier.fillMaxWidth(), enabled = !working) { Text(tr("Backup einlesen", "Restore backup")) }
                 if (working) LinearProgressIndicator(Modifier.fillMaxWidth())
             }
         },
-        confirmButton = { TextButton(onDismiss) { Text("Fertig") } },
+        confirmButton = { TextButton(onDismiss) { Text(tr("Fertig", "Done")) } },
     )
     found?.let { b ->
-        val entries = b.items.length().let { if (it == 1) "einem Eintrag" else "$it Einträgen" }
-        val chats = b.chats.size.let { if (it == 1) "einem Chat" else "$it Chats" }
-        Confirm("Backup einlesen?", "Backup vom ${b.created.format(DAY)}, ${b.created.format(CLOCK)}, mit $entries und $chats. Es ersetzt alle Listen, Termine, Aufgaben, Pläne, Notizen und das Gedächtnis in der App. Chats kommen dazu.", { found = null }, "Ersetzen") {
+        val entries = b.items.length().let { if (it == 1) tr("einem Eintrag", "one entry") else tr("$it Einträgen", "$it entries") }
+        val chats = b.chats.size.let { if (it == 1) tr("einem Chat", "one chat") else tr("$it Chats", "$it chats") }
+        Confirm(tr("Backup einlesen?", "Restore backup?"), tr("Backup vom ${b.created.format(DAY)}, ${b.created.format(CLOCK)}, mit $entries und $chats. Es ersetzt alle Listen, Termine, Aufgaben, Pläne, Notizen und das Gedächtnis in der App. Chats kommen dazu.", "Backup from ${b.created.format(DAY)}, ${b.created.format(CLOCK)}, with $entries and $chats. It replaces all lists, events, tasks, plans, notes and the memory in the app. Chats are added."), { found = null }, tr("Ersetzen", "Replace")) {
             try {
                 var skipped = 0
-                delete("Backup eingelesen") { skipped = Backup.restore(ctx, b) }
-                if (skipped > 0) say("$skipped Einträge waren unbrauchbar und fehlen")
+                delete(tr("Backup eingelesen", "Backup restored")) { skipped = Backup.restore(ctx, b) }
+                if (skipped > 0) say(tr("$skipped Einträge waren unbrauchbar und fehlen", "$skipped entries were unusable and are missing"))
                 onDismiss()
             } catch (e: Exception) { say("Backup: ${e.message}") }
         }
@@ -817,22 +836,22 @@ private fun ProvidersDialog(onDismiss: () -> Unit) {
     var editing by remember { mutableStateOf(if (Agent.providers.isEmpty()) new() else null) } // erster Start: gleich eintragen
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("KI-Schnittstellen") },
+        title = { Text(tr("KI-Schnittstellen", "AI providers")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                if (Agent.providers.isEmpty()) Text("Noch keine Schnittstelle eingetragen.")
+                if (Agent.providers.isEmpty()) Text(tr("Noch keine Schnittstelle eingetragen.", "No provider added yet."))
                 Agent.providers.forEach { p ->
                     ListItem(
                         headlineContent = { Text(p.name) },
                         supportingContent = { Text(p.url) },
-                        modifier = Modifier.clickable(onClickLabel = "Bearbeiten") { editing = p },
+                        modifier = Modifier.clickable(onClickLabel = tr("Bearbeiten", "Edit")) { editing = p },
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     )
                 }
-                TextButton({ editing = new() }) { Icon(Icons.Default.Add, null); Text("Schnittstelle hinzufügen", Modifier.padding(start = 8.dp)) }
+                TextButton({ editing = new() }) { Icon(Icons.Default.Add, null); Text(tr("Schnittstelle hinzufügen", "Add provider"), Modifier.padding(start = 8.dp)) }
             }
         },
-        confirmButton = { TextButton(onDismiss) { Text("Fertig") } },
+        confirmButton = { TextButton(onDismiss) { Text(tr("Fertig", "Done")) } },
     )
     editing?.let { ProviderDialog(it) { editing = null } }
 }
@@ -846,7 +865,7 @@ private fun ProviderDialog(p: Provider, onDismiss: () -> Unit) {
     var deleting by remember { mutableStateOf(false) }
     val known = Agent.providers.any { it.id == p.id }
     val urlOk = url.startsWith("http://") || url.startsWith("https://")
-    EditDialog(if (known) "Schnittstelle bearbeiten" else "Neue KI-Schnittstelle", urlOk, onDismiss, {
+    EditDialog(if (known) tr("Schnittstelle bearbeiten", "Edit provider") else tr("Neue KI-Schnittstelle", "New AI provider"), urlOk, onDismiss, {
         val saved = Provider(p.id, name.trim().ifEmpty { Agent.hostName(url) }, url, key)
         Agent.saveProviders(ctx, if (known) Agent.providers.map { if (it.id == p.id) saved else it } else Agent.providers + saved)
     }) {
@@ -854,15 +873,15 @@ private fun ProviderDialog(p: Provider, onDismiss: () -> Unit) {
             PRESETS.forEach { (title, address) -> FilterChip(url == address, { name = title; url = address }, { Text(title) }) }
         }
         OutlinedTextField(name, { name = it }, label = { Text("Name (optional)") }, singleLine = true)
-        OutlinedTextField(url, { url = it.trim() }, label = { Text("Base-URL (OpenAI-kompatibel)") }, isError = !urlOk, singleLine = true)
+        OutlinedTextField(url, { url = it.trim() }, label = { Text(tr("Base-URL (OpenAI-kompatibel)", "Base URL (OpenAI-compatible)")) }, isError = !urlOk, singleLine = true)
         // Als Passwort: Die Tastatur soll den Key nicht lernen. Ein eingefügter Zeilenumbruch darin ließe jede Anfrage scheitern
         OutlinedTextField(
-            key, { key = it.filterNot(Char::isWhitespace) }, label = { Text("API-Key") },
+            key, { key = it.filterNot(Char::isWhitespace) }, label = { Text(tr("API-Key", "API key")) },
             visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), singleLine = true,
         )
-        if (known) TextButton({ deleting = true }) { Text("Schnittstelle löschen", color = MaterialTheme.colorScheme.error) }
+        if (known) TextButton({ deleting = true }) { Text(tr("Schnittstelle löschen", "Delete provider"), color = MaterialTheme.colorScheme.error) }
     }
-    if (deleting) Confirm("Schnittstelle löschen?", "„${p.name}“ wird samt API-Key gelöscht. Chats bleiben erhalten, brauchen dann aber ein anderes Modell.", { deleting = false }) {
+    if (deleting) Confirm(tr("Schnittstelle löschen?", "Delete provider?"), tr("„${p.name}“ wird samt API-Key gelöscht. Chats bleiben erhalten, brauchen dann aber ein anderes Modell.", "“${p.name}” will be deleted together with its API key. Chats are kept but will need a different model."), { deleting = false }) {
         Agent.saveProviders(ctx, Agent.providers.filter { it.id != p.id })
         onDismiss()
     }
@@ -896,10 +915,10 @@ private fun GroupTab(
         Header(title) {
             IconButton({ naming = JSONObject() }) { Icon(Icons.Default.Add, newTitle) }
             if (group != null) Box {
-                IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "$noun bearbeiten") }
+                IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, tr("$noun bearbeiten", "Edit $noun")) }
                 DropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem({ Text("Umbenennen") }, { menu = false; naming = group })
-                    DropdownMenuItem({ Text("$noun löschen") }, { menu = false; deleting = id })
+                    DropdownMenuItem({ Text(tr("Umbenennen", "Rename")) }, { menu = false; naming = group })
+                    DropdownMenuItem({ Text(tr("$noun löschen", "Delete $noun")) }, { menu = false; deleting = id })
                 }
             }
             SettingsMenu()
@@ -915,12 +934,12 @@ private fun GroupTab(
         }
     }
     naming?.let { item ->
-        NameDialog(if (item.has("id")) "$noun umbenennen" else newTitle, item.optString("name"), { naming = null }) {
+        NameDialog(if (item.has("id")) tr("$noun umbenennen", "Rename $noun") else newTitle, item.optString("name"), { naming = null }) {
             select(upsert(groups, item, JSONObject().put("name", it)).getInt("id"))
         }
     }
-    if (group != null && deleting == id) Confirm("$noun löschen?", "„${group.getString("name")}“ wird mit ${count(entries.size)} gelöscht.", { deleting = null }) {
-        delete("$noun gelöscht") { Store.remove(groups, group.getInt("id")) }
+    if (group != null && deleting == id) Confirm(tr("$noun löschen?", "Delete $noun?"), tr("„${group.getString("name")}“ wird mit ${count(entries.size)} gelöscht.", "“${group.getString("name")}” will be deleted with ${count(entries.size)}."), { deleting = null }) {
+        delete(tr("$noun gelöscht", "The $noun was deleted")) { Store.remove(groups, group.getInt("id")) }
     }
 }
 
@@ -940,7 +959,7 @@ private fun ShoppingTab() {
     var qty by rememberSaveable { mutableStateOf("") }
     var editing by remember { mutableStateOf<JSONObject?>(null) }
     // Ohne Liste gleich lostippen: der Store legt beim ersten Artikel eine an
-    GroupTab("Einkaufslisten", "Liste", "lists", "shopping", "list", "Neue Einkaufsliste", null, { if (it == 1) "einem Artikel" else "$it Artikeln" }) { list, items ->
+    GroupTab(tr("Einkaufslisten", "Shopping lists"), tr("Liste", "list"), "lists", "shopping", "list", tr("Neue Einkaufsliste", "New shopping list"), null, { if (it == 1) tr("einem Artikel", "one item") else tr("$it Artikeln", "$it items") }) { list, items ->
         fun add() {
             if (name.isBlank()) return
             Store.add("shopping", JSONObject().put("list", list).put("name", name.trim()).put("qty", qty.trim().ifEmpty { null }).put("done", false))
@@ -951,11 +970,11 @@ private fun ShoppingTab() {
         val enter = KeyboardActions { add(); focus.requestFocus() } // gleich den nächsten Artikel tippen
         val done = items.filter { it.optBoolean("done") }
         Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(name, { name = it }, Modifier.weight(5f).focusRequester(focus), placeholder = { Text("Artikel") }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = enter)
-            OutlinedTextField(qty, { qty = it }, Modifier.weight(3f).padding(start = 8.dp), placeholder = { Text("Menge", maxLines = 1, softWrap = false) }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = enter)
-            IconButton({ add(); focus.requestFocus() }, enabled = name.isNotBlank()) { Icon(Icons.Default.Add, "Hinzufügen") }
+            OutlinedTextField(name, { name = it }, Modifier.weight(5f).focusRequester(focus), placeholder = { Text(tr("Artikel", "Item")) }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = enter)
+            OutlinedTextField(qty, { qty = it }, Modifier.weight(3f).padding(start = 8.dp), placeholder = { Text(tr("Menge", "Amount"), maxLines = 1, softWrap = false) }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = enter)
+            IconButton({ add(); focus.requestFocus() }, enabled = name.isNotBlank()) { Icon(Icons.Default.Add, tr("Hinzufügen", "Add")) }
         }
-        if (done.isNotEmpty()) TextButton({ delete(if (done.size == 1) "Ein Artikel gelöscht" else "${done.size} Artikel gelöscht") { Store.removeAll("shopping", done.map { it.getInt("id") }) } }, Modifier.padding(horizontal = 4.dp)) { Text("Erledigte löschen (${done.size})") }
+        if (done.isNotEmpty()) TextButton({ delete(if (done.size == 1) tr("Ein Artikel gelöscht", "One item deleted") else tr("${done.size} Artikel gelöscht", "${done.size} items deleted")) { Store.removeAll("shopping", done.map { it.getInt("id") }) } }, Modifier.padding(horizontal = 4.dp)) { Text(tr("Erledigte löschen (${done.size})", "Delete ticked items (${done.size})")) }
         LazyColumn {
             items(items, key = { it.getInt("id") }) { item ->
                 val checked = item.optBoolean("done")
@@ -964,7 +983,7 @@ private fun ShoppingTab() {
                     supportingContent = textOrNull(item.optString("qty")),
                     leadingContent = { Checkbox(checked, { Store.update("shopping", item.getInt("id"), JSONObject().put("done", it)) }, Modifier.semantics { contentDescription = item.getString("name") }) },
                     trailingContent = { DeleteButton("shopping", item.getInt("id")) },
-                    modifier = Modifier.clickable(onClickLabel = "Bearbeiten") { editing = item },
+                    modifier = Modifier.clickable(onClickLabel = tr("Bearbeiten", "Edit")) { editing = item },
                 )
             }
         }
@@ -976,12 +995,12 @@ private fun ShoppingTab() {
 private fun ItemDialog(item: JSONObject, onDismiss: () -> Unit) {
     var name by remember { mutableStateOf(item.getString("name")) }
     var qty by remember { mutableStateOf(item.optString("qty")) }
-    EditDialog("Artikel bearbeiten", name.isNotBlank(), onDismiss, {
+    EditDialog(tr("Artikel bearbeiten", "Edit item"), name.isNotBlank(), onDismiss, {
         // Nur ändern, nicht neu anlegen: Seine Liste kann inzwischen gelöscht sein
         Store.update("shopping", item.getInt("id"), JSONObject().put("name", name.trim()).put("qty", qty.trim().ifEmpty { JSONObject.NULL }))
     }) {
-        OutlinedTextField(name, { name = it }, label = { Text("Artikel") }, singleLine = true)
-        OutlinedTextField(qty, { qty = it }, label = { Text("Menge, z. B. 2 kg") }, singleLine = true)
+        OutlinedTextField(name, { name = it }, label = { Text(tr("Artikel", "Item")) }, singleLine = true)
+        OutlinedTextField(qty, { qty = it }, label = { Text(tr("Menge, z. B. 2 kg", "Amount, e.g. 2 kg")) }, singleLine = true)
     }
 }
 
@@ -992,7 +1011,8 @@ private fun ItemDialog(item: JSONObject, onDismiss: () -> Unit) {
 private fun FitnessTab() {
     var editing by remember { mutableStateOf<JSONObject?>(null) }
     GroupTab(
-        "Trainingspläne", "Plan", "plans", "fitness", "plan", "Neuer Trainingsplan", "Noch kein Trainingsplan.", { if (it == 1) "einer Übung" else "$it Übungen" },
+        tr("Trainingspläne", "Workout plans"), tr("Plan", "plan"), "plans", "fitness", "plan", tr("Neuer Trainingsplan", "New workout plan"), tr("Noch kein Trainingsplan.", "No workout plan yet."),
+        { if (it == 1) tr("einer Übung", "one exercise") else tr("$it Übungen", "$it exercises") },
     ) { plan, exercises ->
         LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
             items(Store.DAYS, key = { it }) { day ->
@@ -1006,20 +1026,20 @@ private fun FitnessTab() {
 
 @Composable
 private fun DaySection(day: String, exercises: List<JSONObject>, onAdd: () -> Unit, onEdit: (JSONObject) -> Unit) {
-    val name = DayOfWeek.of(Store.DAYS.indexOf(day) + 1).getDisplayName(TextStyle.FULL, Locale.GERMAN)
+    val name = dayName(day, full = true)
     Column {
         Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-            if (exercises.isEmpty()) Text("Ruhetag", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            IconButton(onAdd) { Icon(Icons.Default.Add, "Übung am $name hinzufügen") }
+            if (exercises.isEmpty()) Text(tr("Ruhetag", "Rest day"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            IconButton(onAdd) { Icon(Icons.Default.Add, tr("Übung am $name hinzufügen", "Add exercise on $name")) }
         }
         exercises.forEach { e ->
             val sets = intText(e, "sets")
             val reps = intText(e, "reps")
             val amount = when {
                 sets.isNotEmpty() && reps.isNotEmpty() -> "$sets × $reps"
-                sets.isNotEmpty() -> "$sets Sätze"
-                reps.isNotEmpty() -> "$reps Wdh."
+                sets.isNotEmpty() -> tr("$sets Sätze", "$sets sets")
+                reps.isNotEmpty() -> tr("$reps Wdh.", "$reps reps")
                 else -> ""
             }
             val detail = (amount + (e.optDouble("weight").takeIf { !it.isNaN() }?.let { " @ ${kgText(it)} kg" } ?: "")).trim()
@@ -1027,7 +1047,7 @@ private fun DaySection(day: String, exercises: List<JSONObject>, onAdd: () -> Un
                 headlineContent = { Text(e.getString("exercise")) },
                 supportingContent = textOrNull(detail),
                 trailingContent = { DeleteButton("fitness", e.getInt("id")) },
-                modifier = Modifier.clickable(onClickLabel = "Bearbeiten") { onEdit(e) },
+                modifier = Modifier.clickable(onClickLabel = tr("Bearbeiten", "Edit")) { onEdit(e) },
             )
         }
     }
@@ -1036,8 +1056,8 @@ private fun DaySection(day: String, exercises: List<JSONObject>, onAdd: () -> Un
 /** Ganzzahl-Feld als Text, leer wenn nicht gesetzt. */
 private fun intText(e: JSONObject, key: String) = (e.opt(key) as? Number)?.toInt()?.toString() ?: e.optString(key)
 
-/** Gewicht auf Deutsch: 60, 62,5. Ohne Tausenderpunkt, den das Eingabefeld nicht lesen könnte. */
-private fun kgText(kg: Double): String = NumberFormat.getInstance(Locale.GERMAN).apply { isGroupingUsed = false }.format(kg)
+/** Gewicht: 60, 62,5, auf Englisch 62.5. Ohne Tausenderpunkt, den das Eingabefeld nicht lesen könnte. */
+private fun kgText(kg: Double): String = NumberFormat.getInstance(Language.current.locale).apply { isGroupingUsed = false }.format(kg)
 
 /** Neues Element anlegen oder bestehendes (hat id) ändern; JSONObject.NULL entfernt ein Feld. */
 private fun upsert(kind: String, item: JSONObject, fields: JSONObject): JSONObject {
@@ -1063,24 +1083,24 @@ private fun FitnessDialog(item: JSONObject, onDismiss: () -> Unit) {
     val setsOk = sets.isBlank() || sets.toIntOrNull() != null
     val repsOk = reps.isBlank() || reps.toIntOrNull() != null
     val weightOk = weight.isBlank() || kg != null
-    EditDialog(if (item.has("id")) "Übung bearbeiten" else "Übung hinzufügen", setsOk && repsOk && weightOk, onDismiss, {
+    EditDialog(if (item.has("id")) tr("Übung bearbeiten", "Edit exercise") else tr("Übung hinzufügen", "Add exercise"), setsOk && repsOk && weightOk, onDismiss, {
         upsert("fitness", item, JSONObject().put("plan", item.getInt("plan")).put("exercise", exercise).put("day", day)
             .put("sets", sets.toIntOrNull() ?: JSONObject.NULL).put("reps", reps.toIntOrNull() ?: JSONObject.NULL)
             .put("weight", kg ?: JSONObject.NULL))
     }) {
         Box {
-            OutlinedButton({ menu = true }) { Text(exercise); Icon(Icons.Default.ArrowDropDown, "Übung wählen") }
+            OutlinedButton({ menu = true }) { Text(exercise); Icon(Icons.Default.ArrowDropDown, tr("Übung wählen", "Choose exercise")) }
             DropdownMenu(menu, { menu = false }) {
                 Store.EXERCISES.forEach { DropdownMenuItem({ Text(it) }, { exercise = it; menu = false }) }
             }
         }
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Store.DAYS.forEach { FilterChip(day == it, { day = it }, { Text(it) }) }
+            Store.DAYS.forEach { FilterChip(day == it, { day = it }, { Text(dayName(it)) }) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val num = KeyboardOptions(keyboardType = KeyboardType.Number)
-            OutlinedTextField(sets, { sets = it }, Modifier.weight(1f), label = { Text("Sätze") }, isError = !setsOk, keyboardOptions = num, singleLine = true)
-            OutlinedTextField(reps, { reps = it }, Modifier.weight(1f), label = { Text("Wdh.") }, isError = !repsOk, keyboardOptions = num, singleLine = true)
+            OutlinedTextField(sets, { sets = it }, Modifier.weight(1f), label = { Text(tr("Sätze", "Sets")) }, isError = !setsOk, keyboardOptions = num, singleLine = true)
+            OutlinedTextField(reps, { reps = it }, Modifier.weight(1f), label = { Text(tr("Wdh.", "Reps")) }, isError = !repsOk, keyboardOptions = num, singleLine = true)
             OutlinedTextField(weight, { weight = it }, Modifier.weight(1f), label = { Text("kg") }, isError = !weightOk, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
         }
     }
@@ -1103,10 +1123,10 @@ private fun TodayTab(open: (Int) -> Unit) {
     val groups = todo.sortedBy { it.optString("due").ifEmpty { "~" } }.groupBy {
         val due = it.optString("due")
         when {
-            due.isEmpty() -> "Ohne Datum"
-            due < today.toString() -> "Überfällig"
-            due == today.toString() -> "Heute fällig"
-            else -> "Demnächst"
+            due.isEmpty() -> tr("Ohne Datum", "No date")
+            due < today.toString() -> tr("Überfällig", "Overdue")
+            due == today.toString() -> tr("Heute fällig", "Due today")
+            else -> tr("Demnächst", "Upcoming")
         }
     }
     val lists = watch("lists")
@@ -1117,38 +1137,38 @@ private fun TodayTab(open: (Int) -> Unit) {
     }
 
     Column {
-        Header(today.format(DateTimeFormatter.ofPattern("EEEE, d. MMMM", Locale.GERMAN))) {
-            IconButton({ task = JSONObject() }) { Icon(Icons.Default.Add, "Aufgabe hinzufügen") }
+        Header(today.format(dateFormat("EEEE, d. MMMM", "EEEE, d MMMM"))) {
+            IconButton({ task = JSONObject() }) { Icon(Icons.Default.Add, tr("Aufgabe hinzufügen", "Add task")) }
             SettingsMenu()
         }
         MutedHint()
         LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
-            item { Section("Termine") }
-            if (events.isEmpty()) item { Hint("Heute keine Termine.") }
+            item { Section(tr("Termine", "Events")) }
+            if (events.isEmpty()) item { Hint(tr("Heute keine Termine.", "No events today.")) }
             items(events, key = { "e${it.second.getInt("id")}" }) { (at, e) -> EventRow(at, e) { event = e } }
-            item { Section("Aufgaben") }
-            if (todo.isEmpty()) item { Hint("Keine offenen Aufgaben. Tippe oben auf +.") }
+            item { Section(tr("Aufgaben", "Tasks")) }
+            if (todo.isEmpty()) item { Hint(tr("Keine offenen Aufgaben. Tippe oben auf +.", "No open tasks. Tap + at the top.")) }
             groups.forEach { (name, tasks) ->
-                item { Text(name, Modifier.padding(start = 16.dp, top = 6.dp), style = MaterialTheme.typography.labelLarge, color = if (name == "Überfällig") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant) }
+                item { Text(name, Modifier.padding(start = 16.dp, top = 6.dp), style = MaterialTheme.typography.labelLarge, color = if (name == tr("Überfällig", "Overdue")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant) }
                 items(tasks, key = { "t${it.getInt("id")}" }) { TaskRow(it) { task = it } }
             }
             if (done.isNotEmpty()) {
                 item {
                     Row(Modifier.padding(horizontal = 4.dp)) {
-                        TextButton({ showDone = !showDone }) { Text(if (showDone) "Erledigte ausblenden" else "Erledigte zeigen (${done.size})") }
-                        if (showDone) TextButton({ delete("Erledigte gelöscht") { Store.removeAll("tasks", done.map { it.getInt("id") }) } }) { Text("Erledigte löschen") }
+                        TextButton({ showDone = !showDone }) { Text(if (showDone) tr("Erledigte ausblenden", "Hide completed") else tr("Erledigte zeigen (${done.size})", "Show completed (${done.size})")) }
+                        if (showDone) TextButton({ delete(tr("Erledigte gelöscht", "Completed tasks deleted")) { Store.removeAll("tasks", done.map { it.getInt("id") }) } }) { Text(tr("Erledigte löschen", "Delete completed")) }
                     }
                 }
                 if (showDone) items(done, key = { "t${it.getInt("id")}" }) { TaskRow(it) { task = it } }
             }
             if (exercises.isNotEmpty()) {
-                item { Section("Training") }
-                item { LinkRow(if (exercises.size == 1) "Eine Übung" else "${exercises.size} Übungen", exercises.joinToString { it.getString("exercise") }) { open(3) } }
+                item { Section(tr("Training", "Workout")) }
+                item { LinkRow(if (exercises.size == 1) tr("Eine Übung", "One exercise") else tr("${exercises.size} Übungen", "${exercises.size} exercises"), exercises.joinToString { it.getString("exercise") }) { open(3) } }
             }
             if (shopping.isNotEmpty()) {
-                item { Section("Einkauf") }
+                item { Section(tr("Einkauf", "Shopping")) }
                 items(lists.filter { it.getInt("id") in shopping }, key = { "l${it.getInt("id")}" }) { l ->
-                    LinkRow(l.getString("name"), "${shopping[l.getInt("id")]} offen") {
+                    LinkRow(l.getString("name"), "${shopping[l.getInt("id")]} " + tr("offen", "open")) {
                         Agent.prefs(ctx).edit().putInt("list", l.getInt("id")).apply()
                         open(2)
                     }
@@ -1172,7 +1192,7 @@ private fun LinkRow(title: String, detail: String, onClick: () -> Unit) = ListIt
     headlineContent = { Text(title) },
     supportingContent = { Text(detail, maxLines = 2, overflow = TextOverflow.Ellipsis) },
     trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
-    modifier = Modifier.clickable(onClickLabel = "Öffnen", onClick = onClick),
+    modifier = Modifier.clickable(onClickLabel = tr("Öffnen", "Open"), onClick = onClick),
 )
 
 @Composable
@@ -1188,7 +1208,7 @@ private fun TaskRow(t: JSONObject, onEdit: () -> Unit) {
         supportingContent = textOrNull((times + t.optString("note")).filter { it.isNotBlank() }.joinToString("\n")),
         leadingContent = { Checkbox(done, { check(id, it) }, Modifier.semantics { contentDescription = t.getString("title") }) },
         trailingContent = { DeleteButton("tasks", id) },
-        modifier = Modifier.clickable(onClickLabel = "Bearbeiten", onClick = onEdit),
+        modifier = Modifier.clickable(onClickLabel = tr("Bearbeiten", "Edit"), onClick = onEdit),
     )
 }
 
@@ -1196,13 +1216,13 @@ private fun TaskRow(t: JSONObject, onEdit: () -> Unit) {
 private fun check(id: Int, done: Boolean) {
     val changes = mutableListOf<Change>()
     val t = Store.record(changes) { Store.update("tasks", id, JSONObject().put("done", done)) } ?: return
-    if (done && !t.optBoolean("done")) deleted = "Erledigt, wieder am ${LocalDate.parse(t.getString("due")).format(DAY)}" to changes
+    if (done && !t.optBoolean("done")) deleted = LocalDate.parse(t.getString("due")).format(DAY).let { tr("Erledigt, wieder am $it", "Done, due again on $it") } to changes
 }
 
 /** Warnt, wenn eine Erinnerung um [at] nicht mehr kommt. */
 @Composable
 private fun PastHint(at: LocalDateTime?) {
-    if (at?.isBefore(LocalDateTime.now()) == true) Text("Dieser Zeitpunkt ist schon vorbei, es kommt keine Erinnerung.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+    if (at?.isBefore(LocalDateTime.now()) == true) Text(tr("Dieser Zeitpunkt ist schon vorbei, es kommt keine Erinnerung.", "This time has already passed, there will be no reminder."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
 }
 
 @Composable
@@ -1212,20 +1232,20 @@ private fun TaskDialog(item: JSONObject, onDismiss: () -> Unit) {
     var remind by rememberSaveable { mutableStateOf(if (item.has("remind_at")) LocalDateTime.parse(item.getString("remind_at")) else null) }
     var repeat by rememberSaveable { mutableStateOf(Repeat.of(item)) }
     var note by rememberSaveable { mutableStateOf(item.optString("note")) }
-    EditDialog(if (item.has("id")) "Aufgabe bearbeiten" else "Neue Aufgabe", title.isNotBlank(), onDismiss, {
+    EditDialog(if (item.has("id")) tr("Aufgabe bearbeiten", "Edit task") else tr("Neue Aufgabe", "New task"), title.isNotBlank(), onDismiss, {
         upsert("tasks", item, JSONObject().put("title", title.trim()).put("due", due?.toString() ?: JSONObject.NULL)
             .put("remind_at", remind?.toString() ?: JSONObject.NULL).put("repeat", repeat?.key ?: JSONObject.NULL).put("note", note.trim().ifBlank { JSONObject.NULL }))
     }) {
-        OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { Text("Aufgabe") }, singleLine = true)
-        DateField("Fällig am", due, Modifier.fillMaxWidth(), { due = null; repeat = null }) { due = it }
+        OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { Text(tr("Aufgabe", "Task")) }, singleLine = true)
+        DateField(tr("Fällig am", "Due on"), due, Modifier.fillMaxWidth(), { due = null; repeat = null }) { due = it }
         RepeatField(repeat) { repeat = it; if (it != null && due == null) due = remind?.toLocalDate() ?: LocalDate.now() } // ohne Tag keine Wiederholung
-        if (repeat != null) Text("Nach dem Abhaken kommt die Aufgabe zum nächsten Termin wieder.", style = MaterialTheme.typography.bodySmall)
+        if (repeat != null) Text(tr("Nach dem Abhaken kommt die Aufgabe zum nächsten Termin wieder.", "Once ticked off, the task comes back on its next date."), style = MaterialTheme.typography.bodySmall)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DateField("Erinnerung", remind?.toLocalDate(), Modifier.weight(3f), { remind = null }, due) { remind = it.atTime(remind?.toLocalTime() ?: LocalTime.of(9, 0)) }
-            remind?.let { r -> TimeField("Uhrzeit", r.toLocalTime(), Modifier.weight(2f)) { remind = r.toLocalDate().atTime(it) } }
+            DateField(tr("Erinnerung", "Reminder"), remind?.toLocalDate(), Modifier.weight(3f), { remind = null }, due) { remind = it.atTime(remind?.toLocalTime() ?: LocalTime.of(9, 0)) }
+            remind?.let { r -> TimeField(tr("Uhrzeit", "Time"), r.toLocalTime(), Modifier.weight(2f)) { remind = r.toLocalDate().atTime(it) } }
         }
         if (!item.optBoolean("done")) PastHint(remind)
-        OutlinedTextField(note, { note = it }, Modifier.fillMaxWidth(), label = { Text("Notiz") })
+        OutlinedTextField(note, { note = it }, Modifier.fillMaxWidth(), label = { Text(tr("Notiz", "Note")) })
     }
 }
 
@@ -1248,17 +1268,17 @@ private fun CalendarTab() {
 
     // Alles scrollt zusammen: Im Querformat füllt das Raster die ganze Höhe
     Column(Modifier.verticalScroll(rememberScrollState())) {
-        Header("Kalender") {
-            IconButton({ editing = JSONObject().put("start", "${day}T09:00").put("remind_min", 15) }) { Icon(Icons.Default.Add, "Termin hinzufügen") }
+        Header(tr("Kalender", "Calendar")) {
+            IconButton({ editing = JSONObject().put("start", "${day}T09:00").put("remind_min", 15) }) { Icon(Icons.Default.Add, tr("Termin hinzufügen", "Add event")) }
             SettingsMenu()
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton({ month = month.minusMonths(1) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Voriger Monat") }
-            Text(month.format(DateTimeFormatter.ofPattern("LLLL yyyy", Locale.GERMAN)), Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium)
-            TextButton({ day = LocalDate.now(); month = YearMonth.now() }) { Text("Heute") }
-            IconButton({ month = month.plusMonths(1) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Nächster Monat") }
+            IconButton({ month = month.minusMonths(1) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, tr("Voriger Monat", "Previous month")) }
+            Text(month.format(dateFormat("LLLL yyyy")), Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium)
+            TextButton({ day = LocalDate.now(); month = YearMonth.now() }) { Text(tr("Heute", "Today")) }
+            IconButton({ month = month.plusMonths(1) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, tr("Nächster Monat", "Next month")) }
         }
-        Row { Store.DAYS.forEach { Text(it, Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall) } }
+        Row { Store.DAYS.forEach { Text(dayName(it), Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall) } }
         for (week in 0 until (offset + month.lengthOfMonth() + 6) / 7) Row {
             for (d in 0..6) {
                 val n = week * 7 + d - offset + 1
@@ -1270,7 +1290,7 @@ private fun CalendarTab() {
                             Modifier.size(40.dp).clip(CircleShape)
                                 .background(if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface)
                                 .selectable(sel, role = Role.Button) { day = date }
-                                .semantics { if (date in busyDays) stateDescription = "mit Terminen" },
+                                .semantics { if (date in busyDays) stateDescription = tr("mit Terminen", "has events") },
                             contentAlignment = Alignment.Center,
                         ) {
                             Text("$n", color = if (sel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface)
@@ -1281,10 +1301,10 @@ private fun CalendarTab() {
             }
         }
         HorizontalDivider(Modifier.padding(top = 4.dp))
-        Section(day.format(DateTimeFormatter.ofPattern("EEEE, d. MMMM", Locale.GERMAN)))
+        Section(day.format(dateFormat("EEEE, d. MMMM", "EEEE, d MMMM")))
         MutedHint()
         val dayEvents = agenda(events, day, day)
-        if (dayEvents.isEmpty()) Hint("Keine Termine.")
+        if (dayEvents.isEmpty()) Hint(tr("Keine Termine.", "No events."))
         dayEvents.forEach { (at, e) -> key(e.getInt("id")) { EventRow(at, e) { editing = e } } }
     }
     editing?.let { EventDialog(it) { editing = null } }
@@ -1299,7 +1319,7 @@ private fun MutedHint() {
         muted = ctx.getSystemService(NotificationManager::class.java).run { !areNotificationsEnabled() || getNotificationChannel(Notify.CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE }
     }
     if (muted) TextButton({ ctx.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)) }) {
-        Text("Benachrichtigungen sind aus, Erinnerungen kommen nicht an. Hier erlauben.", color = MaterialTheme.colorScheme.error)
+        Text(tr("Benachrichtigungen sind aus, Erinnerungen kommen nicht an. Hier erlauben.", "Notifications are off, reminders will not arrive. Allow them here."), color = MaterialTheme.colorScheme.error)
     }
 }
 
@@ -1312,23 +1332,23 @@ private fun EventRow(at: LocalDateTime, e: JSONObject, onEdit: () -> Unit) {
     ListItem(
         headlineContent = { Text(e.getString("title")) },
         overlineContent = {
-            Text(at.format(CLOCK) + (if (repeat != null) "  ↻ ${repeat.title}" else "") + if (e.has("remind_min")) "  🔔 ${e.getInt("remind_min")} min vorher" else "")
+            Text(at.format(CLOCK) + (if (repeat != null) "  ↻ ${repeat.title}" else "") + if (e.has("remind_min")) "  🔔 ${e.getInt("remind_min")} min " + tr("vorher", "before") else "")
         },
         supportingContent = textOrNull(e.optString("note")),
-        trailingContent = { if (repeat == null) DeleteButton("calendar", id) else IconButton({ deleting = true }) { Icon(Icons.Default.Delete, "Löschen") } },
-        modifier = Modifier.clickable(onClickLabel = "Bearbeiten", onClick = onEdit),
+        trailingContent = { if (repeat == null) DeleteButton("calendar", id) else IconButton({ deleting = true }) { Icon(Icons.Default.Delete, tr("Löschen", "Delete")) } },
+        modifier = Modifier.clickable(onClickLabel = tr("Bearbeiten", "Edit"), onClick = onEdit),
     )
     if (deleting) AlertDialog(
         onDismissRequest = { deleting = false },
-        title = { Text("Termin löschen?") },
-        text = { Text("„${e.getString("title")}“ wiederholt sich. Nur den Termin am ${at.format(DAY)} löschen oder alle?") },
-        confirmButton = { TextButton({ deleting = false; delete("Ein Termin gelöscht") { skipOccurrence(e, at.toLocalDate()) } }) { Text("Nur diesen") } },
-        dismissButton = { TextButton({ deleting = false; delete("Alle Wiederholungen gelöscht") { Store.remove("calendar", id) } }) { Text("Alle") } },
+        title = { Text(tr("Termin löschen?", "Delete event?")) },
+        text = { Text(tr("„${e.getString("title")}“ wiederholt sich. Nur den Termin am ${at.format(DAY)} löschen oder alle?", "“${e.getString("title")}” repeats. Delete only the event on ${at.format(DAY)} or all of them?")) },
+        confirmButton = { TextButton({ deleting = false; delete(tr("Ein Termin gelöscht", "One event deleted")) { skipOccurrence(e, at.toLocalDate()) } }) { Text(tr("Nur diesen", "Only this one")) } },
+        dismissButton = { TextButton({ deleting = false; delete(tr("Alle Wiederholungen gelöscht", "All repetitions deleted")) { Store.remove("calendar", id) } }) { Text(tr("Alle", "All")) } },
     )
 }
 
 private val CLOCK = DateTimeFormatter.ofPattern("HH:mm")
-private val DAY = DateTimeFormatter.ofPattern("EE, d. MMM yyyy", Locale.GERMAN)
+private val DAY get() = dateFormat("EE, d. MMM yyyy", "EE, d MMM yyyy")
 
 /** Feld, das beim Antippen eine Auswahl öffnet. [onClear] null: Wert ist Pflicht. */
 @Composable
@@ -1338,7 +1358,7 @@ private fun PickField(label: String, value: String?, onClear: (() -> Unit)?, mod
             Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(value ?: "–")
         }
-        if (value != null && onClear != null) IconButton(onClear) { Icon(Icons.Default.Close, "$label entfernen") }
+        if (value != null && onClear != null) IconButton(onClear) { Icon(Icons.Default.Close, tr("$label entfernen", "Clear “$label”")) }
     }
 }
 
@@ -1354,7 +1374,7 @@ private fun DateField(label: String, date: LocalDate?, modifier: Modifier = Modi
     DatePickerDialog(
         onDismissRequest = { open = false },
         confirmButton = { TextButton({ open = false; state.selectedDateMillis?.let { onPick(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()) } }) { Text("OK") } },
-        dismissButton = { TextButton({ open = false }) { Text("Abbrechen") } },
+        dismissButton = { TextButton({ open = false }) { Text(tr("Abbrechen", "Cancel")) } },
     ) { DatePicker(state, Modifier.verticalScroll(rememberScrollState())) }
 }
 
@@ -1369,16 +1389,16 @@ private fun TimeField(label: String, time: LocalTime, modifier: Modifier = Modif
         onDismissRequest = { open = false },
         text = { TimePicker(state, Modifier.verticalScroll(rememberScrollState())) },
         confirmButton = { TextButton({ open = false; onPick(LocalTime.of(state.hour, state.minute)) }) { Text("OK") } },
-        dismissButton = { TextButton({ open = false }) { Text("Abbrechen") } },
+        dismissButton = { TextButton({ open = false }) { Text(tr("Abbrechen", "Cancel")) } },
     )
 }
 
 @Composable
 private fun RepeatField(repeat: Repeat?, onPick: (Repeat?) -> Unit) = Box {
     var menu by remember { mutableStateOf(false) }
-    PickField("Wiederholung", repeat?.title ?: "Nie", null, Modifier.fillMaxWidth()) { menu = true }
+    PickField(tr("Wiederholung", "Repeat"), repeat?.title ?: tr("Nie", "Never"), null, Modifier.fillMaxWidth()) { menu = true }
     DropdownMenu(menu, { menu = false }) {
-        (listOf(null) + Repeat.entries).forEach { DropdownMenuItem({ Text(it?.title ?: "Nie") }, { onPick(it); menu = false }) }
+        (listOf(null) + Repeat.entries).forEach { DropdownMenuItem({ Text(it?.title ?: tr("Nie", "Never")) }, { onPick(it); menu = false }) }
     }
 }
 
@@ -1396,23 +1416,23 @@ private fun EventDialog(item: JSONObject, onDismiss: () -> Unit) {
         .put("skip", item.opt("skip").takeIf { repeat != null } ?: JSONObject.NULL)
     val endOk = occurrences(fields, date).any()
     val remindOk = remind.isBlank() || remind.toIntOrNull() != null
-    EditDialog(if (item.has("id")) "Termin bearbeiten" else "Neuer Termin", title.isNotBlank() && endOk && remindOk, onDismiss, {
+    EditDialog(if (item.has("id")) tr("Termin bearbeiten", "Edit event") else tr("Neuer Termin", "New event"), title.isNotBlank() && endOk && remindOk, onDismiss, {
         upsert("calendar", item, fields.put("title", title.trim())
             .put("remind_min", remind.toIntOrNull() ?: JSONObject.NULL)
             .put("note", note.trim().ifBlank { JSONObject.NULL }))
     }) {
-        if (item.has("id") && Repeat.of(item) != null) Text("Änderungen gelten für alle Wiederholungen.")
-        OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { Text("Titel") }, singleLine = true)
+        if (item.has("id") && Repeat.of(item) != null) Text(tr("Änderungen gelten für alle Wiederholungen.", "Changes apply to all repetitions."))
+        OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { Text(tr("Titel", "Title")) }, singleLine = true)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DateField(if (repeat == null) "Datum" else "Erster Termin", date, Modifier.weight(3f)) { date = it }
-            TimeField("Uhrzeit", time, Modifier.weight(2f)) { time = it }
+            DateField(if (repeat == null) tr("Datum", "Date") else tr("Erster Termin", "First event"), date, Modifier.weight(3f)) { date = it }
+            TimeField(tr("Uhrzeit", "Time"), time, Modifier.weight(2f)) { time = it }
         }
         RepeatField(repeat) { repeat = it }
-        if (repeat != null) DateField("Letzter Tag", until, Modifier.fillMaxWidth(), { until = null }, date) { until = it }
-        if (!endOk) Text("Bis zu diesem Tag findet kein Termin statt.", color = MaterialTheme.colorScheme.error)
-        OutlinedTextField(remind, { remind = it }, label = { Text("Erinnerung, Minuten vorher (leer = keine)") }, isError = !remindOk, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+        if (repeat != null) DateField(tr("Letzter Tag", "Last day"), until, Modifier.fillMaxWidth(), { until = null }, date) { until = it }
+        if (!endOk) Text(tr("Bis zu diesem Tag findet kein Termin statt.", "No event takes place up to this day."), color = MaterialTheme.colorScheme.error)
+        OutlinedTextField(remind, { remind = it }, label = { Text(tr("Erinnerung, Minuten vorher (leer = keine)", "Reminder, minutes before (empty = none)")) }, isError = !remindOk, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
         if (repeat == null) PastHint(remind.toIntOrNull()?.let { date.atTime(time).minusMinutes(it.toLong()) })
-        OutlinedTextField(note, { note = it }, label = { Text("Notiz") })
+        OutlinedTextField(note, { note = it }, label = { Text(tr("Notiz", "Note")) })
     }
 }
 
@@ -1433,12 +1453,12 @@ private fun noteColor(n: JSONObject): Color {
 private fun editedAt(n: JSONObject): LocalDateTime? = runCatching { LocalDateTime.parse(n.getString("edited")) }.getOrNull()
 
 private fun noteGroup(n: JSONObject): String {
-    val day = editedAt(n)?.toLocalDate() ?: return "Älter"
+    val day = editedAt(n)?.toLocalDate() ?: return tr("Älter", "Older")
     val today = LocalDate.now()
     return when {
-        day >= today -> "Heute"
-        day >= today.minusDays(6) -> "Letzte 7 Tage"
-        else -> "Älter"
+        day >= today -> tr("Heute", "Today")
+        day >= today.minusDays(6) -> tr("Letzte 7 Tage", "Last 7 days")
+        else -> tr("Älter", "Older")
     }
 }
 
@@ -1461,16 +1481,16 @@ private fun NoteGrid(state: LazyStaggeredGridState, query: String, onQuery: (Str
     val words = query.lowercase().split(' ').filter { it.isNotEmpty() }
     val groups = all.filter { n -> "${n.optString("title")}\n${n.optString("text")}".lowercase().let { t -> words.all { it in t } } }.sortedWith(compareBy({ it.optString("edited") }, { it.getInt("id") })).reversed().groupBy(::noteGroup)
     Column {
-        Header("Notizen") {
-            IconButton({ onOpen(JSONObject()) }) { Icon(Icons.Default.Add, "Notiz hinzufügen") }
+        Header(tr("Notizen", "Notes")) {
+            IconButton({ onOpen(JSONObject()) }) { Icon(Icons.Default.Add, tr("Notiz hinzufügen", "Add note")) }
             SettingsMenu()
         }
         if (all.isNotEmpty() || query.isNotEmpty()) OutlinedTextField(
-            query, onQuery, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), placeholder = { Text("Notizen durchsuchen") }, singleLine = true,
+            query, onQuery, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), placeholder = { Text(tr("Notizen durchsuchen", "Search notes")) }, singleLine = true,
             leadingIcon = { Icon(Icons.Default.Search, null) },
-            trailingIcon = if (query.isEmpty()) null else { { IconButton({ onQuery("") }) { Icon(Icons.Default.Close, "Suche leeren") } } },
+            trailingIcon = if (query.isEmpty()) null else { { IconButton({ onQuery("") }) { Icon(Icons.Default.Close, tr("Suche leeren", "Clear search")) } } },
         )
-        if (groups.isEmpty()) Text(if (all.isEmpty()) "Noch keine Notizen. Tippe oben auf +." else "Keine Notiz gefunden.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (groups.isEmpty()) Text(if (all.isEmpty()) tr("Noch keine Notizen. Tippe oben auf +.", "No notes yet. Tap + at the top.") else tr("Keine Notiz gefunden.", "No note found."), Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         LazyVerticalStaggeredGrid(
             StaggeredGridCells.Adaptive(160.dp), Modifier.fillMaxSize(), state, contentPadding = PaddingValues(12.dp),
             verticalItemSpacing = 10.dp, horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1519,7 +1539,7 @@ private fun NoteEditor(note: JSONObject, onClose: () -> Unit) {
             saved = upsert("notes", saved, JSONObject().put("title", title.trim()).put("text", text)).put("title", title.trim()).put("text", text)
             true
         } catch (e: Exception) {
-            Toast.makeText(ctx, "Notiz nicht gespeichert: ${e.message}", Toast.LENGTH_LONG).show()
+            Toast.makeText(ctx, tr("Notiz nicht gespeichert: ${e.message}", "Note not saved: ${e.message}"), Toast.LENGTH_LONG).show()
             false
         }
     }
@@ -1530,10 +1550,10 @@ private fun NoteEditor(note: JSONObject, onClose: () -> Unit) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (!note.has("id")) focus.requestFocus() }
 
-    if (deleting) Confirm("Notiz löschen?", "„${title.ifBlank { text }.trim().lineSequence().first().take(60)}“ wird gelöscht.", { deleting = false }) {
+    if (deleting) Confirm(tr("Notiz löschen?", "Delete note?"), title.ifBlank { text }.trim().lineSequence().first().take(60).let { tr("„$it“ wird gelöscht.", "“$it” will be deleted.") }, { deleting = false }) {
         save() // „Rückgängig“ soll auch die letzten Änderungen zurückbringen
         gone = true
-        delete("Notiz gelöscht") { Store.remove("notes", saved.getInt("id")) }
+        delete(tr("Notiz gelöscht", "Note deleted")) { Store.remove("notes", saved.getInt("id")) }
         onClose()
     }
 
@@ -1543,10 +1563,10 @@ private fun NoteEditor(note: JSONObject, onClose: () -> Unit) {
     )
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(close) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Speichern und zurück") }
+            IconButton(close) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Speichern und zurück", "Save and go back")) }
             Spacer(Modifier.weight(1f))
-            if (saved.has("id")) IconButton({ deleting = true }) { Icon(Icons.Default.Delete, "Löschen") }
-            TextButton(close) { Text("Fertig") }
+            if (saved.has("id")) IconButton({ deleting = true }) { Icon(Icons.Default.Delete, tr("Löschen", "Delete")) }
+            TextButton(close) { Text(tr("Fertig", "Done")) }
         }
         Card(
             Modifier.fillMaxWidth().weight(1f).padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
@@ -1555,15 +1575,15 @@ private fun NoteEditor(note: JSONObject, onClose: () -> Unit) {
             TextField(
                 title, { title = it }, Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 8.dp), colors = plain,
                 textStyle = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
-                placeholder = { Text("Titel", style = MaterialTheme.typography.headlineSmall) },
+                placeholder = { Text(tr("Titel", "Title"), style = MaterialTheme.typography.headlineSmall) },
             )
             HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
             TextField(
                 text, { if (it.length <= 250_000 || it.length < text.length) text = it }, Modifier.fillMaxWidth().weight(1f).padding(horizontal = 4.dp).focusRequester(focus), colors = plain,
-                textStyle = MaterialTheme.typography.bodyLarge.copy(lineHeight = 26.sp), placeholder = { Text("Schreib etwas …") },
+                textStyle = MaterialTheme.typography.bodyLarge.copy(lineHeight = 26.sp), placeholder = { Text(tr("Schreib etwas …", "Write something …")) },
             )
             editedLabel(saved)?.let {
-                Text("Bearbeitet: $it", Modifier.padding(start = 20.dp, bottom = 14.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(tr("Bearbeitet: $it", "Edited: $it"), Modifier.padding(start = 20.dp, bottom = 14.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

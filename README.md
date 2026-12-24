@@ -31,6 +31,7 @@ Du tippst, diktierst oder rufst einfach an, Tellday kümmert sich um Termine, Au
 - 📅 **Kalender und Aufgaben:** Wiederholungen und pünktliche Erinnerungen, direkt in der Benachrichtigung abhaken oder verschieben
 - 🛒 **Einkaufslisten**, 🏋️ **Trainingspläne** und 📝 **Notizen:** so viele du willst
 - ↩️ **Rückgängig:** nach dem Löschen und für alles, was die KI geändert hat
+- 🌍 **Deutsch oder Englisch:** Oberfläche, KI, Diktat und Stimme wechseln zusammen
 - 💾 **Backup:** alles in eine Datei speichern und auf einem anderen Handy einlesen
 
 Alles geht auch ohne KI von Hand.
