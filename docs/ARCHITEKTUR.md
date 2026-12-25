@@ -116,7 +116,7 @@ CREATE TABLE IF NOT EXISTS items (
 | `remove(kind, id)` | Löscht. `true`, wenn etwas gelöscht wurde. Eine Einkaufsliste oder ein Trainingsplan wird in einer Transaktion samt Inhalt gelöscht. |
 | `removeAll(kind, ids)` | Mehrere auf einmal: eine Transaktion und eine Änderungsmeldung. |
 | `record(into) { … }` | Hängt jede Änderung im Block als `Change` (JSON vorher/nachher) an `into` an. |
-| `export()` / `replaceAll(items)` | Alle Einträge für ein Backup lesen bzw. ersetzen, mit denselben IDs, in einer Transaktion. Unbrauchbare lässt `replaceAll` weg und zählt sie. |
+| `export()` / `replaceAll(items)` | Alle Einträge für ein Backup lesen bzw. ersetzen, mit denselben IDs, in einer Transaktion. Unbrauchbare lässt `replaceAll` weg und zählt sie. „Alle Einträge löschen“ im Backup-Dialog ruft `replaceAll` mit einer leeren Liste auf. |
 | `undo(changes)` | Nimmt sie rückwärts zurück, mit denselben IDs. Was seither erneut geändert wurde, bleibt; dann `false`. |
 
 Jede erfolgreiche Änderung erhöht `version`. Danach läuft `onChange(kind)` (Erinnerungen neu planen, Widget auffrischen). Ungültige Eingaben lösen eine `IllegalArgumentException` aus und ändern nichts.
@@ -474,7 +474,7 @@ Keine Speicher- oder Foto-Berechtigung: `MediaStore.Downloads` und der Foto-Pick
 | `StoreTest.singleDaysOfASeriesCanBeDeleted` | `skip`, und die Serie verschwindet mit ihrem letzten Termin |
 | `StoreTest.invalidSeriesTasksAndMemoriesAreRejected` | Validierung der neuen Felder |
 | `StoreTest.repeatingTasksMoveToTheirNextDayWhenDone` | Nächster Termin nach dem Abhaken: Monatsende, zu spät erledigt, verschoben, Erinnerung wandert mit |
-| `StoreTest.aBackupReplacesAllEntriesAndCanBeUndone` | `export`/`replaceAll`: gleiche IDs, Altdaten, Unbrauchbares, ganz oder gar nicht, Rückgängig |
+| `StoreTest.aBackupReplacesAllEntriesAndCanBeUndone` | `export`/`replaceAll`: gleiche IDs, Altdaten, Unbrauchbares, ganz oder gar nicht, alle Einträge löschen, Rückgängig |
 | `StoreTest.undoRestoresEverythingButLaterChanges` | Rückgängig samt Listen mit Inhalt, spätere Änderungen des Nutzers bleiben |
 | `StoreTest.manyAreDeletedWithOneChangeAndCanBeRestored` | `removeAll` meldet eine Änderung, Rückgängig holt alles zurück |
 | `StoreTest.widgetShowsTheDay` | Zeilen des Widgets |

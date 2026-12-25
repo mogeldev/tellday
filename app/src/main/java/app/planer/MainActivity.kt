@@ -797,6 +797,7 @@ private fun BackupDialog(onDismiss: () -> Unit) {
     val ctx = LocalContext.current.applicationContext
     var working by remember { mutableStateOf(false) }
     var found by remember { mutableStateOf<Backup.Content?>(null) }
+    var wiping by remember { mutableStateOf(false) }
     fun say(text: String) = Toast.makeText(ctx, text, Toast.LENGTH_LONG).show()
     // In Agent.scope: Speichern läuft auch zu Ende, wenn der Nutzer den Dialog schließt
     fun work(block: suspend () -> Unit) {
@@ -825,11 +826,18 @@ private fun BackupDialog(onDismiss: () -> Unit) {
                 // Dateitypen vergibt jede Cloud anders, deshalb alle erlauben
                 Button({ save.launch("Tellday-${LocalDate.now()}.zip") }, Modifier.fillMaxWidth(), enabled = !working) { Text(tr("Backup speichern", "Save backup")) }
                 OutlinedButton({ load.launch(arrayOf("*/*")) }, Modifier.fillMaxWidth(), enabled = !working) { Text(tr("Backup einlesen", "Restore backup")) }
+                TextButton({ wiping = true }, Modifier.fillMaxWidth(), enabled = !working) { Text(tr("Alle Einträge löschen", "Delete all entries"), color = MaterialTheme.colorScheme.error) }
                 if (working) LinearProgressIndicator(Modifier.fillMaxWidth())
             }
         },
         confirmButton = { TextButton(onDismiss) { Text(tr("Fertig", "Done")) } },
     )
+    if (wiping) Confirm(tr("Alle Einträge löschen?", "Delete all entries?"), tr("Alle Listen, Termine, Aufgaben, Pläne, Rezepte, Notizen, Ernährung, Gewicht und das Gedächtnis werden gelöscht. Chats und Einstellungen bleiben erhalten. Nur direkt danach lässt sich das rückgängig machen.", "All lists, events, tasks, plans, recipes, notes, food, weight and the memory will be deleted. Chats and settings are kept. This can only be undone right afterwards."), { wiping = false }) {
+        try {
+            delete(tr("Alle Einträge gelöscht", "All entries deleted")) { Store.replaceAll(JSONArray()) }
+            onDismiss()
+        } catch (e: Exception) { say(tr("Löschen fehlgeschlagen: ${e.message}", "Deleting failed: ${e.message}")) }
+    }
     found?.let { b ->
         val entries = b.items.length().let { if (it == 1) tr("einem Eintrag", "one entry") else tr("$it Einträgen", "$it entries") }
         val chats = b.chats.size.let { if (it == 1) tr("einem Chat", "one chat") else tr("$it Chats", "$it chats") }

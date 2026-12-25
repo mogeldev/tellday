@@ -248,6 +248,13 @@ class StoreTest {
         assertTrue(Store.undo(changes))
         assertEquals(before, all())
 
+        // „Alle Einträge löschen“ ist ein leeres Backup
+        val wiped = mutableListOf<Change>()
+        Store.record(wiped) { Store.replaceAll(JSONArray()) }
+        assertEquals("[]", all())
+        assertTrue(Store.undo(wiped))
+        assertEquals(before, all())
+
         // Was die Oberfläche abstürzen ließe, bleibt draußen, der Rest kommt an
         val broken = """[{"id":1,"kind":"calendar","data":{"title":"x","start":"bald"}},{"id":2,"kind":"shopping","data":{"name":"ohne Liste"}},{"id":3,"kind":"neu","data":{}},{"id":4,"kind":"notes","data":{"text":"gut"}}]"""
         assertEquals(3, Store.replaceAll(JSONArray(broken)))

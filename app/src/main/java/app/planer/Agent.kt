@@ -51,7 +51,7 @@ import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 
 /** Kennung der App bei Diensten, die eine verlangen. Mit der Version in build.gradle.kts ändern. */
-const val APP = "Tellday/1.3"
+const val APP = "Tellday/1.4"
 const val DEFAULT_URL = "https://api.openai.com/v1"
 /** Vorlagen für neue KI-Schnittstellen: Name und Base-URL. */
 val PRESETS = listOf(

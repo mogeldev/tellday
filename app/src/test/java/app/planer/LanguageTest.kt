@@ -212,6 +212,7 @@ class LanguageTest {
         tap("Show completed (1)")
         tap("Add task"); tap("Due on"); tap("Cancel"); tap("Reminder"); tap("OK"); tap("Time"); tap("Cancel"); tap("Repeat"); tap("Weekly"); tap("Cancel")
         for ((item, close) in listOf("AI providers" to "Done", "Voice input" to "Done", "Memory" to "Done", "Personality" to "Cancel", "Language" to "Cancel", "Backup" to "Done")) { tap("Settings"); tap(item); tap(close) }
+        tap("Settings"); tap("Backup"); tap("Delete all entries"); tap("Cancel"); tap("Done")
         tap("Settings"); tap("Calls"); tap("Automatic"); tap("Cancel"); tap("Done")
         tap("Settings"); tap("AI providers"); tap("Mine"); tap("Delete provider"); tap("Cancel"); tap("Cancel"); tap("Add provider"); tap("Cancel"); tap("Done")
         tap("Chat"); tap("More"); tap("Context window"); tap("Cancel"); tap("More"); tap("Reasoning effort"); tap("Cancel"); tap("Choose a model"); tap("Cancel"); tap("All chats"); tap("New chat")

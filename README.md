@@ -34,7 +34,7 @@ Du tippst, diktierst oder rufst einfach an, Tellday kümmert sich um Termine, Au
 - 🛒 **Einkaufslisten**, 🏋️ **Trainingspläne** und 📝 **Notizen:** so viele du willst
 - ↩️ **Rückgängig:** nach dem Löschen und für alles, was die KI geändert hat
 - 🌍 **Deutsch oder Englisch:** Oberfläche, KI, Diktat und Stimme wechseln zusammen
-- 💾 **Backup:** alles in eine Datei speichern und auf einem anderen Handy einlesen
+- 💾 **Backup:** alles in eine Datei speichern und auf einem anderen Handy einlesen, oder alle Einträge auf einmal löschen
 
 Alles geht auch ohne KI von Hand.
 

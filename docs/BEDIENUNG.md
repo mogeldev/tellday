@@ -371,7 +371,7 @@ In der Liste zeigt 🔔 an, wie viele Minuten vorher erinnert wird. Sind Benachr
 
 ## Rückgängig
 
-Nach dem Löschen von Artikeln, Aufgaben, Terminen, Übungen, Notizen, Listen, Plänen oder Gedächtnis-Einträgen, nach dem Abhaken wiederkehrender Aufgaben und nach dem Einlesen eines Backups steht unten etwa 10 Sekunden lang **Rückgängig**. Gelöschte Chats und KI-Schnittstellen lassen sich nicht zurückholen.
+Nach dem Löschen von Artikeln, Aufgaben, Terminen, Übungen, Notizen, Listen, Plänen oder Gedächtnis-Einträgen, nach dem Abhaken wiederkehrender Aufgaben, nach dem Einlesen eines Backups oder dem Löschen aller Einträge steht unten etwa 10 Sekunden lang **Rückgängig**. Gelöschte Chats und KI-Schnittstellen lassen sich nicht zurückholen.
 
 ---
 
@@ -424,6 +424,7 @@ Der Agent speichert Dateien über das Tool `create_file` im öffentlichen Ordner
   - Einträge und Einstellungen werden **ersetzt**. Direkt danach lassen sich die Einträge mit **Rückgängig** zurückholen, die Einstellungen nicht.
   - Chats kommen dazu. Gibt es einen Chat schon, bleibt der neuere Stand.
   - KI-Schnittstellen kommen ohne API-Key zurück: Trag ihn unter **⚙ → KI-Schnittstellen** wieder ein. Schnittstellen, die auf dem Handy schon eingerichtet sind, behalten ihren Key.
+- **Alle Einträge löschen:** **⚙ → Backup → Alle Einträge löschen**. Chats, Einstellungen und API-Keys bleiben. Direkt danach holt **Rückgängig** die Einträge zurück, später nur noch ein Backup.
 - **Alles zurücksetzen:** *Einstellungen → Apps → Tellday → Speicher → Daten löschen*. Das entfernt Einträge, Chat, Einstellungen und das Sprachmodell (wird bei Bedarf neu geladen). Dateien im Download-Ordner bleiben.
 - **Deinstallieren** löscht die App-Daten ebenfalls, die Dateien im Download-Ordner bleiben.
 
