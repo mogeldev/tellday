@@ -81,7 +81,7 @@ Technische Dokumentation für Entwickler: Aufbau des Codes, Datenfluss, Datenhal
                                                                            ──► initApp ──► Notify.sync
 ```
 
-**App-Start:** `MainActivity.onCreate`, `AlarmReceiver.onReceive` und `TodayWidget.onUpdate` rufen `initApp(ctx)` auf. Das verschiebt Chats und Sprachmodell älterer Versionen aus dem Backup-Ordner, öffnet die Datenbank, lädt Schnittstellen und Chats, verbindet `Store.onChange` mit `Notify.sync` und dem Widget und ruft `Notify.sync` auf. Das ist beliebig oft aufrufbar.
+**App-Start:** `MainActivity.onCreate`, `AlarmReceiver.onReceive` und `TodayWidget.onUpdate` rufen `initApp(ctx)` auf. Das öffnet die Datenbank, lädt Schnittstellen und Chats, verbindet `Store.onChange` mit `Notify.sync` und dem Widget und ruft `Notify.sync` auf. Das ist beliebig oft aufrufbar.
 
 **Reaktivität:** `Store.version` ist ein `mutableIntStateOf`. Jede Änderung erhöht ihn. Die Composable-Hilfsfunktion `watch(kind)` liest ihn, abonniert damit Änderungen und gibt danach `Store.list(kind)` zurück. Ändert der Agent im Hintergrund etwas, aktualisiert sich der sichtbare Tab automatisch.
 
@@ -140,7 +140,7 @@ Gespeichert wird höchstens, was Android wieder lesen kann (600.000 Zeichen je E
 | memory | `text` | höchstens 500 Zeichen |
 | notes | `title` oder `text` | `edited` (letzte Änderung) setzt `Store` bei jedem Speichern selbst |
 
-**Übernahme alter Daten:** `load` ordnet Artikel ohne `list` und Übungen ohne `plan` (Versionen mit nur einer Liste) der ersten Liste bzw. dem ersten Plan zu. Welche Einträge zu welcher Gruppe gehören, steht in `Store.GROUPS`.
+**Gruppen:** Jeder Artikel gehört zu einer Einkaufsliste, jede Übung zu einem Trainingsplan. Welche Einträge zu welcher Gruppe gehören, steht in `Store.GROUPS`.
 
 **Serien:** Ein wiederkehrender Termin ist ein einziger Eintrag. `occurrences(e, from)` berechnet seine Termine bei jedem Lesen, immer vom ersten aus, damit der 31. nach dem Februar wieder der 31. ist. `agenda(events, from, to)` löst einen Zeitraum auf; Kalender, Heute-Tab, Widget und `list_items` nutzen dieselbe Funktion. Einzeln gelöschte Tage stehen in `skip` (`skipOccurrence`).
 
@@ -148,11 +148,11 @@ Gespeichert wird höchstens, was Android wieder lesen kann (600.000 Zeichen je E
 
 ### Chatverlauf
 
-`/data/data/app.planer/no_backup/chats/<Zeitstempel>.json`, eine Datei je Chat (nicht im Backup, weil Fotos die Grenze von 25 MB sprengen, siehe [Modelle](#modelle)): erste Zeile Kopfdaten `{title, updated, context, effort, model}` (`model`: `{provider, id, context}`), zweite Zeile das JSON-Array der Nachrichten im OpenAI-Format (ohne System-Prompt). Für die Chat-Liste liest die App nur die erste Zeile, den Verlauf erst beim Öffnen. Ein leerer Chat hat noch keine Datei; `Agent.newChat` nimmt ihn beim nächsten Mal wieder, damit halb Getipptes darin erreichbar bleibt. Ein `chat.json` aus Versionen mit nur einem Chat übernimmt `Agent.load`. Geschrieben nach der Nutzer-Nachricht, nach jedem fertigen Durchlauf, am Ende und beim Umbenennen, über `android.util.AtomicFile`: Wird die App mitten im Schreiben beendet, bleibt die alte Datei gültig. Bilder stecken als Data-URL (Base64) in den Nachrichten, aber nur in den letzten 3 Nutzer-Nachrichten. Ältere ersetzt `send` durch den Text `[Bild]`, damit die Datei klein bleibt.
+`/data/data/app.planer/no_backup/chats/<Zeitstempel>.json`, eine Datei je Chat (nicht im Backup, weil Fotos die Grenze von 25 MB sprengen, siehe [Modelle](#modelle)): erste Zeile Kopfdaten `{title, updated, context, effort, model}` (`model`: `{provider, id, context}`), zweite Zeile das JSON-Array der Nachrichten im OpenAI-Format (ohne System-Prompt). Für die Chat-Liste liest die App nur die erste Zeile, den Verlauf erst beim Öffnen. Ein leerer Chat hat noch keine Datei; `Agent.newChat` nimmt ihn beim nächsten Mal wieder, damit halb Getipptes darin erreichbar bleibt. Geschrieben nach der Nutzer-Nachricht, nach jedem fertigen Durchlauf, am Ende und beim Umbenennen (während der Agent arbeitet abseits vom Main-Thread), über `android.util.AtomicFile`: Wird die App mitten im Schreiben beendet, bleibt die alte Datei gültig. Bilder stecken als Data-URL (Base64) in den Nachrichten, aber nur in den letzten 3 Nutzer-Nachrichten. Ältere ersetzt `send` durch den Text `[Bild]`, damit die Datei klein bleibt.
 
 ### Einstellungen
 
-SharedPreferences `settings`, Schlüssel `language` (Name aus `Language`, fehlt ohne eigene Wahl), `providers` (JSON-Array der KI-Schnittstellen: `{id, name, url, key}`), `speech_model` (Name aus `SpeechModel`), `call_voice` (Name aus `CallVoice`, zählt nur bei Persönlichkeiten ohne eigene Stimme), `call_engine` (Name aus `CallEngine`), `call_model` (eigenes Modell fürs Telefonieren wie `last_model`, fehlt: wie im Chat), `call_effort` (Name aus `Effort`, fehlt: automatisch), `persona` (Name aus `Persona`, Tonfall des Assistenten), `last_effort` (Name aus `Effort`, Vorgabe für den Denkaufwand neuer Chats), `last_model` (Vorgabe für neue Chats: `{provider, id, context}`, `context` 0 = Größe unbekannt), `list` und `plan` (zuletzt gewählte Einkaufsliste und Trainingsplan), `reminded_until` (bis wann Erinnerungen gezeigt sind, Epoch-Millis) und `reminded_zone` (die Zeitzone dazu). Die einzelne Schnittstelle aus älteren Versionen (`base_url`, `api_key`, `model`) übernimmt `Agent.loadProviders`.
+SharedPreferences `settings`, Schlüssel `language` (Name aus `Language`, fehlt ohne eigene Wahl), `providers` (JSON-Array der KI-Schnittstellen: `{id, name, url, key}`), `speech_model` (Name aus `SpeechModel`), `call_voice` (Name aus `CallVoice`, zählt nur bei Persönlichkeiten ohne eigene Stimme), `call_engine` (Name aus `CallEngine`), `call_model` (eigenes Modell fürs Telefonieren wie `last_model`, fehlt: wie im Chat), `call_effort` (Name aus `Effort`, fehlt: automatisch), `persona` (Name aus `Persona`, Tonfall des Assistenten), `last_effort` (Name aus `Effort`, Vorgabe für den Denkaufwand neuer Chats), `last_model` (Vorgabe für neue Chats: `{provider, id, context}`, `context` 0 = Größe unbekannt), `list` und `plan` (zuletzt gewählte Einkaufsliste und Trainingsplan), `reminded_until` (bis wann Erinnerungen gezeigt sind, Epoch-Millis) und `reminded_zone` (die Zeitzone dazu).
 
 ---
 
@@ -257,7 +257,7 @@ Voice.toggle() ──► ensureModel()  ── HTTPS ──► huggingface.co (e
 | Whisper medium | `whisper-medium-Q4_K_M.gguf`, Apache-2.0 |
 | Parakeet TDT 0.6b v3 | `parakeet-tdt-0.6b-v3-Q4_K_M.gguf`, CC BY 4.0 (NVIDIA) |
 | Quelle | `https://huggingface.co/handy-computer/<Modell>-gguf`, fester Commit |
-| Ablage | `noBackupFilesDir` (Zwischenstand `.part`). Nicht in `filesDir`: Androids Cloud-Backup sichert höchstens 25 MB je App, mit dem Modell würde gar nichts mehr gesichert. `initApp` verschiebt ein Modell aus älteren Versionen. Bricht der Download ab, löscht `ensureModel` die `.part`-Datei, beim nächsten Mal auch Reste nach einem Absturz. |
+| Ablage | `noBackupFilesDir` (Zwischenstand `.part`). Nicht in `filesDir`: Androids Cloud-Backup sichert höchstens 25 MB je App, mit dem Modell würde gar nichts mehr gesichert. Bricht der Download ab, löscht `ensureModel` die `.part`-Datei, beim nächsten Mal auch Reste nach einem Absturz. |
 
 **Handy-Prüfung:** `Phone.read` liest Arbeitsspeicher (`ActivityManager.MemoryInfo.totalMem`), freien Speicherplatz, Kerne und die Prozessor-Merkmale aus `/proc/cpuinfo` (ohne `asimddp` gilt er als alt). `SpeechModel.problem` macht daraus die Warnung im Dialog.
 
@@ -448,7 +448,7 @@ Keine Speicher- oder Foto-Berechtigung: `MediaStore.Downloads` und der Foto-Pick
 | Sprachmodell | Wird per HTTPS geladen und vor der Nutzung per SHA-256 geprüft | – |
 | Sprachaufnahmen | Bleiben im Speicher, werden nicht gespeichert und nicht gesendet | – |
 | Eingaben vom Modell | Werden validiert (`Store.validate`), URLs auf http(s) begrenzt, Dateinamen bereinigt | – |
-| Prompt-Injection | Webinhalte und Bilder gehen ungefiltert ans Modell, das alle Listen ändern kann (im Chat rückgängig zu machen). Das Gedächtnis ist nach einem Web-Tool bis zur nächsten Nutzer-Nachricht gesperrt. Hinausschicken kann es Daten per `fetch_url` nicht: erlaubt sind nur ganze Adressen aus `web_search` oder aus Nutzer-Nachrichten (`Chat.mayFetch`). Der zweite Weg nach außen ist die Suche: Der Suchtext geht an DuckDuckGo, aber ohne `!` und `\`, die an andere Seiten weiterleiten würden, beim Nachschlagen von Lebensmitteln an Open Food Facts. Andere Links in Antworten zeigen ihre volle Adresse | Bestätigung vor Löschen, Tool-Freigaben pro Sitzung |
+| Prompt-Injection | Webinhalte und Bilder gehen ungefiltert ans Modell, das alle Listen ändern kann (im Chat rückgängig zu machen). Das Gedächtnis ist nach einem Web-Tool bis zur nächsten Nutzer-Nachricht gesperrt. Hinausschicken kann es Daten per `fetch_url` nicht: erlaubt sind nur ganze Adressen aus `web_search` oder aus Nutzer-Nachrichten (`Chat.mayFetch`). Der zweite Weg nach außen ist die Suche: Der Suchtext geht an DuckDuckGo, aber ohne `!` und `\`, die an andere Seiten weiterleiten würden, beim Nachschlagen von Lebensmitteln an Open Food Facts. Andere Links (in Antworten, im Telefonat und in Rezepten, auch die Quelle eines Rezepts) zeigen ihre volle Adresse | Bestätigung vor Löschen, Tool-Freigaben pro Sitzung |
 | Datenabfluss | An den Anbieter gehen Chatverlauf, Bilder und alles, was der Agent per Tool liest | vertrauenswürdigen/lokalen Anbieter wählen |
 | Backup-Datei | Unverschlüsselt, mit Notizen und Chats, aber ohne API-Keys. Beim Einlesen werden Einträge validiert und nur Chat-Namen der Form `<Zahl>.json` angenommen | Verschlüsselung mit Passwort |
 | Android-Sicherung | Einträge können in die Cloud-Sicherung gelangen. Einstellungen samt API-Key sind ausgeschlossen (`res/xml/backup_rules.xml`, `data_extraction_rules.xml`), Chats liegen außerhalb | `android:allowBackup="false"`, wenn auch Einträge nicht gesichert werden sollen |
@@ -468,7 +468,6 @@ Keine Speicher- oder Foto-Berechtigung: `MediaStore.Downloads` und der Foto-Pick
 | `StoreTest.aRejectedChangeEndsTheRecording` | Nach einer Ablehnung zählt nichts vom Nutzer als Änderung der KI |
 | `StoreTest.exercisesBelongToAPlanAndGoWithIt` | Übung braucht einen gültigen Plan, Löschen eines Plans nimmt nur seine Übungen mit |
 | `StoreTest.shoppingItemsBelongToAListAndGoWithIt` | Dasselbe für Artikel und Einkaufslisten, inklusive Verschieben |
-| `StoreTest.entriesFromOldVersionsMoveIntoAListAndAPlan` | Artikel und Übungen aus alten Versionen landen in einer Liste bzw. einem Plan, auch mit ungültigen Altwerten |
 | `StoreTest.notesNeedTitleOrTextAndRememberLastEdit` | Leere Notiz wird abgelehnt, `edited` setzt immer die App |
 | `StoreTest.repeatingEventsFallOnTheRightDays` | Alle Wiederholungen, Monatsende, Schaltjahr, letzter Tag; jeder Tag einzeln ergibt dasselbe wie der Zeitraum |
 | `StoreTest.singleDaysOfASeriesCanBeDeleted` | `skip`, und die Serie verschwindet mit ihrem letzten Termin |
@@ -502,14 +501,13 @@ Keine Speicher- oder Foto-Berechtigung: `MediaStore.Downloads` und der Foto-Pick
 | `AgentToolsTest.memoryAndCalendarRangesReachTheModel` | Gedächtnis im System-Prompt, `list_items` mit Zeitraum |
 | `AgentToolsTest.reminderNamesTheDayUnlessItIsToday` | Erinnerung nennt Wochentag und Datum, wenn der Termin nicht heute ist |
 | `AgentToolsTest.workServiceRunsExactlyAsLongAsThereIsWork` | Vordergrunddienst startet einmal und stoppt nach der letzten Arbeit |
-| `AgentToolsTest.chatsFromOldVersionsLeaveTheBackup` | `initApp` verschiebt Chats aus `filesDir` |
 | `AgentToolsTest.oddRepliesNeitherCrashNorDisappear` | Antwort ohne `role`, in Teilen oder leer; Uhrzeit nur am Ende der Anfrage |
 | `AgentToolsTest.answersShowTheirWebSources` | Quellen unter der richtigen Antwort, gelesene Seiten zuerst, keine doppelt |
 | `AgentToolsTest.pageEncodingComesFromTheServer` | Zeichenkodierung aus dem `Content-Type` |
-| `AgentToolsTest.chatsAreKeptApartAndSurviveARestart` | Mehrere Chats, Übernahme von `chat.json`, Neustart, Löschen |
+| `AgentToolsTest.chatsAreKeptApartAndSurviveARestart` | Mehrere Chats, Neustart, Löschen |
 | `AgentToolsTest.unreadableChatIsNeverOverwritten` | Eine kaputte Chat-Datei wird nicht überschrieben |
 | `AgentToolsTest.warnsWhenThePhoneIsTooWeakForASpeechModel` | Warnung bei zu wenig Arbeitsspeicher, Speicherplatz oder altem Prozessor; Modellwahl bleibt gespeichert |
-| `AgentToolsTest.oldSingleInterfaceIsKept` | Schnittstelle, Key und Modell aus älteren Versionen bleiben erhalten |
+| `AgentToolsTest.aDamagedModelSettingDoesNotStopTheStart` | Eine kaputte Modellwahl (etwa aus einem Backup) verhindert den Start nicht |
 | `AgentToolsTest.eachChatUsesItsOwnModelAndCanSwitchProvider` | Modell je Chat, Wechsel des Anbieters mitten im Chat, gelöschte Schnittstelle |
 | `AgentToolsTest.modelsComeFromTheProviderWithTheirContext` | Modell-Liste vom Anbieter, mit und ohne Kontextgröße |
 | `AgentToolsTest.deepSeekGetsAThoughtWithEveryAnswer` | `reasoning_content` in jeder Antwort, aber nur für DeepSeek |
@@ -530,6 +528,7 @@ Keine Speicher- oder Foto-Berechtigung: `MediaStore.Downloads` und der Foto-Pick
 | `CallTest.aPauseEndsTheSentenceEvenInANoisyRoom`, `aRoomThatGetsLouderDoesNotKeepTheSentenceOpen` | Beginn und Ende eines Satzes am Mikrofon, auch bei Rauschen |
 | `CallTest.anUnfinishedSentenceGetsMoreTimeUntilTheNextWord`, `halfSentencesAreRecognized` | Mehr Zeit zum Überlegen bei halben Sätzen |
 | `CallTest.voicesAreReadyToUse` | Klangvorlagen haben das erwartete Format |
+| `CallTest.unmutingAfterALongPauseDoesNotHangUp` | Stummschalten und Aufheben beginnen die Wartezeit von vorn |
 | `CallTest.aStreamGivesTheSameAnswerAsAPlainReply`, `aBrokenStreamIsAnErrorAndNotAnAnswer` | Datenstrom wird zur normalen Antwort, Abbrüche zum Fehler |
 | `CallTest.onThePhoneNothingIsDeletedWithoutAsking` | Löschen erst nach Rückfrage, eigenes Modell, Rückgängig fürs ganze Gespräch |
 | `CallTest.longWaitsAreFilledButShortOnesAreNot`, `stepsAreNamedInPlainWords` | Ansagen bei langem Warten, keine bei schnellen Antworten |

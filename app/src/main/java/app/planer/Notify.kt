@@ -12,7 +12,6 @@ import android.content.Intent
 import android.graphics.drawable.Icon
 import android.os.PowerManager
 import org.json.JSONObject
-import java.io.File
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -21,14 +20,6 @@ import java.time.ZoneId
 /** Einmal pro Prozess: Daten laden, Erinnerungen bei jeder Änderung neu planen. */
 fun initApp(ctx: Context) {
     val app = ctx.applicationContext
-    // Sprachmodell und Chats (Fotos) sprengen Androids Backup-Grenze (25 MB), dann wird gar nichts gesichert.
-    // Ältere Versionen legten sie in filesDir ab
-    File(app.noBackupFilesDir, "chats").mkdirs()
-    val chats = File(app.filesDir, "chats").list().orEmpty().map { "chats/$it" }
-    for (name in chats + listOf("chat.json", "chat.json.bak", SpeechModel.BASE.file)) {
-        val old = File(app.filesDir, name)
-        if (old.exists()) old.renameTo(File(app.noBackupFilesDir, name))
-    }
     Language.load(app) // zuerst: Der Store benennt neue Listen, der Rest zeigt Texte
     Store.load(app.getDatabasePath("planer.db"))
     Agent.loadProviders(app) // vor den Chats: ältere Chats übernehmen das zuletzt gewählte Modell

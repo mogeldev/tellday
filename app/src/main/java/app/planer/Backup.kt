@@ -74,9 +74,9 @@ object Backup {
      * Liefert, wie viele Einträge unbrauchbar waren. Nur auf dem Main-Thread, dort arbeiten auch die Chats.
      */
     fun restore(ctx: Context, b: Content): Int {
-        val skipped = Store.replaceAll(b.items) // zuerst: Scheitert das, ist noch nichts geändert
         val known = b.settings.getJSONArray("providers").let { a -> (0 until a.length()).map(a::getJSONObject) }
             .filter { p -> Agent.providers.none { it.id == p.getString("id") } }.map { Provider(it.getString("id"), it.getString("name"), it.getString("url"), "") }
+        val skipped = Store.replaceAll(b.items) // bis hierher: Scheitert etwas, ist noch nichts geändert
         Agent.saveProviders(ctx, Agent.providers + known)
         Agent.prefs(ctx).edit().apply { for (k in SETTINGS) if (b.settings.has(k)) putString(k, b.settings.getString(k)) }.apply()
         Agent.loadProviders(ctx)

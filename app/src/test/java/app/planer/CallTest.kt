@@ -125,6 +125,18 @@ class CallTest {
     }
 
     @Test
+    fun unmutingAfterALongPauseDoesNotHangUp() {
+        var silence = Silence()
+        fun wait(seconds: Int, muted: Boolean) = (1..seconds * 50).all { silence.add(false, muted) }
+        assertTrue(wait(50, false))
+        assertTrue(wait(70, true)) // länger stumm, als sonst gewartet wird
+        assertTrue(wait(59, false))
+        assertFalse(wait(2, false))
+        silence = Silence()
+        assertFalse(wait(301, true))
+    }
+
+    @Test
     fun aRoomThatGetsLouderDoesNotKeepTheSentenceOpen() {
         val ear = Endpointer()
         tone(2.0, 0.001f).forEach(ear::add)

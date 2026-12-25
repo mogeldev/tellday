@@ -147,6 +147,20 @@ class Endpointer {
     }
 }
 
+/** Wie lange am Mikrofon schon nichts kam, gezählt in Stücken von [Endpointer.BLOCK]. Stummschalten und Aufheben beginnen von vorn. */
+class Silence {
+    var blocks = 0
+        private set
+    private var muted = false
+
+    /** false: lange genug still, auflegen. */
+    fun add(speaking: Boolean, muted: Boolean): Boolean {
+        blocks = if (speaking || muted != this.muted) 0 else blocks + 1
+        this.muted = muted
+        return blocks < (if (muted) 5 * 60 else 60) * (Voice.RATE / Endpointer.BLOCK)
+    }
+}
+
 private val OPEN_END = ("und oder aber weil dass ob wenn sowie also der den dem des einen einem einer eines meinen meinem meiner deinen für von vom zum zur beim im am ins bis ohne gegen " +
     "äh ähm öh öhm ehm hm hmm and or the for uh").split(" ").toSet()
 private val OPEN_END_EN = "and or but because if when while the a an my your our their of into um umm uh uhm er erm hm hmm".split(" ").toSet()
@@ -334,16 +348,17 @@ object Call {
         finished = false
         return withContext(Dispatchers.IO) {
             var ear = Endpointer()
-            var idle = 0
+            val silence = Silence()
             var sound = false
             var sentence: FloatArray? = null
             var guess: Deferred<String>? = null
             var last: Deferred<String>? = null // auch eine überholte: Es läuft nie mehr als eine
             Voice.mic(Endpointer.BLOCK) { block ->
                 val peak = block.maxOf { kotlin.math.abs(it) }
-                level = if (muted) 0f else maxOf(minOf(1f, peak * 3), level * 0.9f)
+                val off = muted // einmal je Stück gelesen: Der Knopf wird auf einem anderen Thread gedrückt
+                level = if (off) 0f else maxOf(minOf(1f, peak * 3), level * 0.9f)
                 sound = sound || peak > 0f
-                if (muted) ear = Endpointer()
+                if (off) ear = Endpointer()
                 else if (ear.add(block) || finished && ear.speaking) sentence = ear.pcm()
                 else if (ear.quiet == 0) guess = null
                 else if (ear.quiet == GUESS && quick && last?.isCompleted != false) {
@@ -352,10 +367,10 @@ object Call {
                     ear.pause = Endpointer.THINKING
                 } else guess?.let { if (it.isCompleted && it.getCompletionExceptionOrNull() == null && !unfinished(it.getCompleted())) ear.pause = Endpointer.PAUSE }
                 if (!ear.speaking) finished = false // vor dem ersten Wort angetippt: Der Satz endete sonst, sobald er beginnt
-                idle = if (ear.speaking) 0 else idle + 1
+                val waiting = silence.add(ear.speaking, off)
                 // Mikrofonsperre: Android liefert lauter Nullen statt eines Fehlers
-                if (!sound && !muted && idle > 3 * SECOND) throw IOException(tr("Mikrofon ist gesperrt oder wird von einer anderen App benutzt", "The microphone is blocked or in use by another app"))
-                isActive && sentence == null && idle < if (muted) 5 * 60 * SECOND else 60 * SECOND
+                if (!sound && !off && silence.blocks > 3 * SECOND) throw IOException(tr("Mikrofon ist gesperrt oder wird von einer anderen App benutzt", "The microphone is blocked or in use by another app"))
+                isActive && sentence == null && waiting
             }
             level = 0f
             sentence?.let { it to guess }

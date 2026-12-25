@@ -105,24 +105,6 @@ class StoreTest {
     }
 
     @Test
-    fun entriesFromOldVersionsMoveIntoAListAndAPlan() {
-        val f = File.createTempFile("old", ".db").apply { delete() }
-        SQLiteDatabase.openOrCreateDatabase(f, null).use {
-            it.execSQL("CREATE TABLE items (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, data TEXT NOT NULL)")
-            it.execSQL("""INSERT INTO items (kind, data) VALUES ('fitness', '{"exercise":"Dips","day":"Di","reps":"8-12"}'), ('fitness', '{"exercise":"Plank","day":"Mo"}'), ('shopping', '{"name":"Milch","done":true}')""")
-        }
-        repeat(2) { // zweiter Start ändert nichts mehr
-            Store.load(f)
-            val plan = Store.list("plans").single().getInt("id")
-            assertEquals(listOf("Dips" to plan, "Plank" to plan), Store.list("fitness").map { it.getString("exercise") to it.getInt("plan") })
-            val milk = Store.list("shopping").single()
-            assertTrue(milk.getBoolean("done"))
-            assertEquals(Store.list("lists").single().getInt("id"), milk.getInt("list"))
-            Store.load(File.createTempFile("andere", ".db").apply { delete() })
-        }
-    }
-
-    @Test
     fun notesNeedTitleOrTextAndRememberLastEdit() {
         assertThrows(IllegalArgumentException::class.java) { Store.add("notes", JSONObject().put("title", " ").put("text", "")) }
         val n = Store.add("notes", JSONObject().put("title", "Nur Titel").put("text", "").put("edited", "2020-01-01T00:00:00"))

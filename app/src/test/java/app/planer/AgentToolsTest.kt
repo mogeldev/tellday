@@ -314,15 +314,6 @@ class AgentToolsTest {
         assertFalse(awake.isHeld)
     }
 
-    @Test
-    fun chatsFromOldVersionsLeaveTheBackup() {
-        val old = File(app.filesDir, "chats/5.json").apply { parentFile!!.mkdirs(); writeText("{\"title\":\"Alt\",\"updated\":5}\n[]") }
-        initApp(app)
-        assertFalse(old.exists())
-        assertTrue(File(app.noBackupFilesDir, "chats/5.json").exists())
-        assertEquals("Alt", Agent.chats.single().title)
-    }
-
     /** Mini-LLM-Server: beantwortet Anfragen der Reihe nach mit (Status, Body) und merkt sich die Anfragen. */
     private fun llm(requests: MutableList<String>, vararg replies: Pair<Int, String>, header: String = ""): String {
         val server = ServerSocket(0)
@@ -357,10 +348,9 @@ class AgentToolsTest {
     fun chatsAreKeptApartAndSurviveARestart() {
         val files = File.createTempFile("files", "").apply { delete(); mkdirs() }
         val other = File.createTempFile("files", "").apply { delete(); mkdirs() }
-        // Verlauf aus der Version mit nur einem Chat
-        File(files, "chat.json").apply { writeText(JSONArray().put(message("Alter Chat\nmit zweiter Zeile")).toString()); setLastModified(1_000_000L) }
+        File(files, "chats").mkdirs()
+        Chat(File(files, "chats/1000000.json")).apply { history.add(message("Alter Chat\nmit zweiter Zeile")); save(1_000_000L) }
         Agent.load(files)
-        assertFalse(File(files, "chat.json").exists())
         assertEquals("Alter Chat", Agent.current!!.title)
 
         Agent.newChat()
@@ -460,14 +450,12 @@ class AgentToolsTest {
     }
 
     @Test
-    fun oldSingleInterfaceIsKept() {
-        Agent.prefs(app).edit().putString("base_url", "https://ki.invalid/v1").putString("api_key", "test").putString("model", "alt").putInt("model_context", 5000).commit()
-        repeat(2) { // zweiter Start ändert nichts mehr
-            Agent.loadProviders(app)
-            assertEquals(listOf(Provider("1", "ki.invalid", "https://ki.invalid/v1", "test")), Agent.providers)
-            assertEquals(Model("1", "alt", 5000), Agent.lastModel)
-            assertFalse(Agent.prefs(app).contains("api_key"))
-        }
+    fun aDamagedModelSettingDoesNotStopTheStart() {
+        // So kann es aus einem von Hand geänderten Backup kommen
+        Agent.prefs(app).edit().putString("last_model", "kaputt").putString("call_model", """{"id":"ohne Schnittstelle"}""").commit()
+        Agent.loadProviders(app)
+        assertNull(Agent.lastModel)
+        assertNull(Agent.callModel)
     }
 
     @Test
@@ -645,6 +633,11 @@ class AgentToolsTest {
         // Felder, die bei dieser Liste nichts bewirken
         assertTrue(add("calendar", """"start":"$now","remind_at":"$now"""").startsWith("Fehler"))
         assertTrue(add("tasks", """"remind_min":5""").startsWith("Fehler"))
+        // Andere Listen erinnern gar nicht: ablehnen, bevor etwas gespeichert ist
+        for (field in listOf(""""remind_min":5""", """"remind_at":"${now.plusHours(1)}"""", """"remind_at":"Freitag"""")) {
+            assertTrue(field, add("notes", field).contains("wirkt bei notes nicht"))
+        }
+        assertEquals(0, Store.list("notes").size)
         assertTrue(add("tasks", """"repeat":"daily"""").startsWith("Fehler"))
         assertFalse(add("tasks", """"repeat":null""").startsWith("Fehler"))
         assertTrue(add("tasks", """"due":"2030-01-01","repeat":"daily","until":"2030-01-05"""").startsWith("Fehler"))

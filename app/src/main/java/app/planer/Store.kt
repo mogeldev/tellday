@@ -96,13 +96,6 @@ object Store {
             // AUTOINCREMENT: gelöschte IDs werden nie wiederverwendet (der Agent merkt sich IDs)
             execSQL("CREATE TABLE IF NOT EXISTS items (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, data TEXT NOT NULL)")
         }
-        // Einträge aus Versionen mit nur einer Liste und einem Plan übernehmen; ohne validate, damit alte Werte den Start nicht verhindern
-        for ((kind, g) in GROUPS) {
-            val old = list(kind).filter { !it.has(g.key) }
-            if (old.isEmpty()) continue
-            val group = list(g.kind).firstOrNull() ?: newGroup(g)
-            old.forEach { write(kind, it.getInt("id"), it.put(g.key, group.getInt("id"))) }
-        }
     }
 
     private fun db() = db ?: error(tr("Store nicht geladen", "Store not loaded"))
@@ -131,7 +124,8 @@ object Store {
 
     @Synchronized
     fun update(kind: String, id: Int, fields: JSONObject): JSONObject? {
-        val merged = list(kind).find { it.getInt("id") == id } ?: return null
+        checkKind(kind)
+        val merged = db().rawQuery("SELECT data FROM items WHERE id = ? AND kind = ?", arrayOf("$id", kind)).use { if (it.moveToFirst()) JSONObject(it.getString(0)).put("id", id) else null } ?: return null
         val remind = merged.opt("remind_at")
         fields.keys().forEach { if (fields.isNull(it)) merged.remove(it) else merged.put(it, fields.get(it)) } // null entfernt das Feld; eine fremde id verwirft write
         // Die Erinnerung ist verlegt oder weg: Das „In 1 Stunde nochmal“ der alten gilt dann nicht mehr
@@ -177,18 +171,28 @@ object Store {
     @Synchronized
     fun undo(changes: List<Change>): Boolean {
         var all = true
+        // Welcher Tag schon ein Gewicht hat: einmal gelesen und mitgeführt. [twin] je Änderung dauerte bei Jahren voller Einträge zu lange
+        val days = HashMap<Int, String>()
+        if (changes.any { it.kind == "weight" }) list("weight").forEach { days[it.getInt("id")] = it.optString("date") }
+        val taken = HashSet(days.values)
         transaction {
             for (c in changes.asReversed()) {
                 val group = GROUPS[c.kind]
+                val before = c.before?.let(::JSONObject)
+                val day = before?.takeIf { c.kind == "weight" }?.optString("date")
                 val possible = raw(c.id) == c.after && when {
-                    c.before != null && twin(c.kind, JSONObject(c.before), c.id) != null -> false // der Nutzer hat inzwischen selbst etwas für den Tag eingetragen
-                    c.before == null -> children(c.kind, c.id).isEmpty() // der Nutzer hat inzwischen etwas in die neue Liste getan
-                    group != null -> raw(JSONObject(c.before).optInt(group.key)) != null // die Liste dazu ist inzwischen gelöscht
+                    // der Nutzer hat inzwischen selbst etwas für den Tag eingetragen
+                    day != null -> day !in taken || days[c.id] == day
+                    before == null -> children(c.kind, c.id).isEmpty() // der Nutzer hat inzwischen etwas in die neue Liste getan
+                    twin(c.kind, before, c.id) != null -> false // ebenso bei den Zielen
+                    group != null -> raw(before.optInt(group.key)) != null // die Liste dazu ist inzwischen gelöscht
                     else -> true
                 }
-                if (!possible) all = false
-                else if (c.before == null) delete(c.kind, c.id)
+                if (!possible) { all = false; continue }
+                if (before == null) delete(c.kind, c.id)
                 else db().insertWithOnConflict("items", null, ContentValues().apply { put("id", c.id); put("kind", c.kind); put("data", c.before) }, SQLiteDatabase.CONFLICT_REPLACE)
+                days.remove(c.id)?.let(taken::remove)
+                if (day != null) { days[c.id] = day; taken.add(day) }
             }
         }
         changes.map { it.kind }.distinct().forEach(::changed)

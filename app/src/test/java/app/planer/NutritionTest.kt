@@ -188,9 +188,25 @@ class NutritionTest {
     }
 
     @Test
+    fun yearsOfWeightsComeBackQuicklyWithUndo() {
+        val first = LocalDate.parse("2018-01-01")
+        fun rows(from: Int, weight: Int) = JSONArray((0 until 6000).map { JSONObject().put("id", from + it).put("kind", "weight").put("data", JSONObject().put("date", "${first.plusDays(it.toLong())}").put("weight", weight)) })
+        Store.replaceAll(rows(1, 80))
+        val before = Store.export().toString()
+        val changes = mutableListOf<Change>()
+        Store.record(changes) { Store.replaceAll(rows(10_000, 90)) } // wie „Backup einspielen“: alte weg, neue an denselben Tagen
+        val start = System.nanoTime()
+        assertTrue(Store.undo(changes))
+        val seconds = (System.nanoTime() - start) / 1e9
+        assertTrue("$seconds s", seconds < 8) // je Änderung alle Gewichte neu gelesen: ein Vielfaches
+        assertEquals(before, Store.export().toString())
+    }
+
+    @Test
     fun numbersAreReadTheWayTheAppShowsThem() {
         for ((text, v) in listOf("2.000" to 2000.0, "1.234,5" to 1234.5, "80,2" to 80.2, "80.2" to 80.2, "0.125" to 0.125, " 12 " to 12.0)) assertEquals(text, v, number(text)!!, 0.0)
         for (text in listOf("", "1.2.3", "-5", "999999", "abc")) assertNull(text, number(text))
+        assertEquals(-20.5, number("-20,5", min = -100.0)!!, 0.0) // Gewicht einer Übung mit Unterstützung
         Language.choose(app, Language.EN)
         try {
             for ((text, v) in listOf("2,000" to 2000.0, "1,234.5" to 1234.5, "80,2" to 80.2, "80.2" to 80.2)) assertEquals(text, v, number(text)!!, 0.0)

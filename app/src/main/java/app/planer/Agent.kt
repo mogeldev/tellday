@@ -174,21 +174,46 @@ class Chat(path: File) {
     }
 
     fun save(at: Long = System.currentTimeMillis()) {
-        if (!loaded) { error = tr("Chat nicht gespeichert: Datei nicht lesbar", "Chat not saved: file cannot be read"); return } // nie einen ungelesenen Verlauf überschreiben
-        if (history.isEmpty()) return // ein Chat kommt erst mit seiner ersten Nachricht in die Liste
+        if (stamp(at) && write()) enlist()
+    }
+
+    /**
+     * Wie [save], schreibt aber abseits vom Main-Thread: Mit Fotos sind das Megabytes, die Oberfläche stockte sonst.
+     * Nur solange [busy]: Dann ändert niemand den Verlauf und niemand löscht den Chat.
+     */
+    private suspend fun saveAside() {
+        // Doppelt verpackt: Sonst wirft ein Stopp während des Schreibens beim Zurückkehren
+        if (stamp(System.currentTimeMillis()) && withContext(NonCancellable) { withContext(Dispatchers.IO) { write() } }) enlist()
+    }
+
+    /** Datum und Titel vor dem Schreiben; false: nichts zu schreiben. */
+    private fun stamp(at: Long): Boolean {
+        if (!loaded) { error = tr("Chat nicht gespeichert: Datei nicht lesbar", "Chat not saved: file cannot be read"); return false } // nie einen ungelesenen Verlauf überschreiben
+        if (history.isEmpty()) return false // ein Chat kommt erst mit seiner ersten Nachricht in die Liste
         updated = at
         if (title.isBlank()) title = history.firstOrNull { it.getString("role") == "user" }
             ?.let { withoutImage(it).getString("content").trim().lineSequence().first().take(60) }.orEmpty()
+        return true
+    }
+
+    /** Schreibt den Stand von jetzt. Nie zwei zugleich, der spätere hat den neueren Stand. */
+    @Synchronized
+    private fun write(): Boolean {
         var out: FileOutputStream? = null
-        try {
+        return try {
             out = file.startWrite()
             out.write("${JSONObject().put("title", title).put("updated", updated).put("context", context).put("model", model?.toJson()).put("effort", effort.name)}\n${JSONArray(history.toList())}".toByteArray())
             file.finishWrite(out)
-            if (this !in Agent.chats) Agent.chats.add(this)
+            true
         } catch (e: IOException) {
             file.failWrite(out)
             error = tr("Chat nicht gespeichert: ${e.message}", "Chat not saved: ${e.message}")
+            false
         }
+    }
+
+    private fun enlist() {
+        if (this !in Agent.chats) Agent.chats.add(this)
     }
 
     fun delete() = file.delete()
@@ -302,7 +327,7 @@ class Chat(path: File) {
             prepare(app)
             if (other) neutralize()
             complete = history.size
-            save()
+            saveAside()
             val provider = requireNotNull(Agent.provider(used)) { tr("Kein Modell gewählt", "No model selected") }
             val modelId = used!!.id
             val effort = call?.effort ?: if (other) Effort.STANDARD else effort // die Wahl im Chat gilt für dessen Modell
@@ -327,7 +352,7 @@ class Chat(path: File) {
                     history.add(JSONObject().put("role", "tool").put("tool_call_id", c.getString("id")).put("content", result))
                 }
                 complete = history.size
-                save()
+                saveAside()
             }
             error = tr("Abgebrochen nach $MAX_STEPS Schritten", "Stopped after $MAX_STEPS steps")
         } catch (_: CancellationException) {
@@ -345,8 +370,8 @@ class Chat(path: File) {
         } finally {
             live = null
             if (other) neutralize() // der Verlauf gehört wieder zum Modell des Chats
+            saveAside() // vor busy = false, siehe dort
             busy = false
-            save()
             WorkService.end()
             // „Tellday arbeitet …“ verschwindet sonst genau wie bei Erfolg
             if (!MainActivity.visible && unanswered) Notify.show(app, title.ifBlank { "Chat" }, error ?: tr("Nicht fertig geworden", "Not finished"))
@@ -535,16 +560,6 @@ object Agent {
         if (dir == d) return
         dir = d
         d.mkdirs()
-        // Version mit nur einem Chat: chat.json übernehmen. Erst schreiben, dann löschen
-        val old = File(files, "chat.json")
-        runCatching { JSONArray(String(AtomicFile(old).readFully())) }.onSuccess { a ->
-            val target = File(d, "${old.lastModified()}.json")
-            if (a.length() > 0 && !target.exists()) Chat(target).run {
-                for (i in 0 until a.length()) history.add(a.getJSONObject(i))
-                save(old.lastModified())
-            }
-            if (a.length() == 0 || target.exists()) AtomicFile(old).delete()
-        }
         chats.clear()
         unsent = null
         // .bak: AtomicFile auf Android 10 nach einem Abbruch beim Schreiben
@@ -621,17 +636,11 @@ object Agent {
         persona = Persona.entries.find { it.name == p.getString("persona", null) } ?: Persona.STANDARD
         val a = JSONArray(p.getString("providers", "[]"))
         providers = (0 until a.length()).map { a.getJSONObject(it) }.map { Provider(it.getString("id"), it.getString("name"), it.getString("url"), it.getString("key")) }
-        lastModel = p.getString("last_model", null)?.let { Model.of(JSONObject(it)) }
-        callModel = p.getString("call_model", null)?.let { Model.of(JSONObject(it)) }
+        // Aus einem beschädigten Backup kann hier alles stehen: Das darf nicht jeden Start verhindern
+        fun model(key: String) = p.getString(key, null)?.let { runCatching { Model.of(JSONObject(it)) }.getOrNull() }
+        lastModel = model("last_model")
+        callModel = model("call_model")
         callEffort = p.getString("call_effort", null)?.let(Effort::of)
-        // Version mit nur einer Schnittstelle übernehmen
-        val oldModel = p.getString("model", null) ?: return
-        if (providers.isEmpty()) {
-            val url = p.getString("base_url", DEFAULT_URL)!!
-            saveProviders(ctx, listOf(Provider("1", hostName(url), url, p.getString("api_key", "")!!)))
-            rememberModel(ctx, Model("1", oldModel, p.getInt("model_context", 0)))
-        }
-        p.edit().remove("base_url").remove("api_key").remove("model").remove("model_context").apply()
     }
 
     fun saveProviders(ctx: Context, list: List<Provider>) {
@@ -862,7 +871,7 @@ object Agent {
         if ((name == "add_item" || name == "update_item") && a.optString("kind") == "memory")
             require(!chat.readWeb()) { tr("Nach web_search/fetch_url/search_food und dem Lesen von food ist das Gedächtnis gesperrt, bis der Nutzer wieder schreibt", "After web_search/fetch_url/search_food and reading food the memory is locked until the user writes again") }
         // Nur hier und nicht in Store.validate: Ältere Einträge mit so einem Feld müssen sich weiter abhaken lassen
-        val useless = when (a.optString("kind")) { "calendar" -> listOf("remind_at"); "tasks" -> listOf("remind_min", "until", "skip"); else -> emptyList() }
+        val useless = when (a.optString("kind")) { "calendar" -> listOf("remind_at"); "tasks" -> listOf("remind_min", "until", "skip"); else -> listOf("remind_at", "remind_min") } // andere Listen erinnern nicht, siehe Notify.sync
         fun checked(entry: JSONObject) = entry.also { e ->
             useless.find { !e.isNull(it) }?.let { error(tr("'$it' wirkt bei ${a.getString("kind")} nicht. Termine kennen remind_min, repeat, until und skip, Aufgaben remind_at und repeat", "'$it' has no effect for ${a.getString("kind")}. Events know remind_min, repeat, until and skip, tasks remind_at and repeat")) }
         }

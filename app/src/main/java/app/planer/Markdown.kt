@@ -25,7 +25,7 @@ private val BULLET = Regex("""^(\s*)[-*+]\s+(.*)""")
  * Ebenso, wenn der Text selbst wie eine Adresse aussieht, aber woandershin führt.
  * shortcut: keine Tabellen, Zitate oder verschachtelte Formatierung; bei Bedarf auf eine Markdown-Bibliothek umstellen
  */
-fun markdown(src: String, codeBg: Color = Color(0x22888888), linkColor: Color = Color.Unspecified, trusted: (String) -> Boolean = { true }): AnnotatedString = buildAnnotatedString {
+fun markdown(src: String, codeBg: Color = Color(0x22888888), linkColor: Color = Color.Unspecified, trusted: (String) -> Boolean = { false }): AnnotatedString = buildAnnotatedString {
     val link = TextLinkStyles(SpanStyle(linkColor, textDecoration = TextDecoration.Underline))
     val code = SpanStyle(fontFamily = FontFamily.Monospace, background = codeBg)
     var inFence = false

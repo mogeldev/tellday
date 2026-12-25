@@ -1144,7 +1144,7 @@ private fun RecipeView(recipe: JSONObject, onClose: () -> Unit, onEdit: () -> Un
             // Nur Webseiten: Was die KI hier einträgt, soll keine andere App starten
             recipe.optString("source").takeIf { it.startsWith("https://") || it.startsWith("http://") }?.let { url ->
                 TextButton({ runCatching { browser.openUri(url) }.onFailure { Toast.makeText(ctx, tr("Kein Browser gefunden", "No browser found"), Toast.LENGTH_SHORT).show() } }, Modifier.padding(top = 12.dp)) {
-                    Text(tr("Quelle: ", "Source: ") + Agent.hostName(url).removePrefix("www."))
+                    Text(tr("Quelle: ", "Source: ") + url) // ganz: Nur der Seitenname verschwiege, was die Adresse mitschickt
                 }
             }
         }
@@ -1298,7 +1298,7 @@ private fun FitnessDialog(item: JSONObject, onDismiss: () -> Unit) {
     var sets by remember { mutableStateOf(if (item.has("id")) intText(item, "sets") else "3") }
     var reps by remember { mutableStateOf(if (item.has("id")) intText(item, "reps") else "10") }
     var weight by remember { mutableStateOf(item.optDouble("weight").takeIf { !it.isNaN() }?.let(::kgText).orEmpty()) }
-    val kg = weight.replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() }
+    val kg = number(weight, min = -100_000.0) // negativ: Übungen mit Unterstützung
     val setsOk = sets.isBlank() || sets.toIntOrNull() != null
     val repsOk = reps.isBlank() || reps.toIntOrNull() != null
     val weightOk = weight.isBlank() || kg != null

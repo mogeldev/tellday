@@ -67,10 +67,10 @@ import kotlin.math.pow
 internal fun num(v: Double, digits: Int = 0): String = NumberFormat.getInstance(Language.current.locale).apply { maximumFractionDigits = digits }.format(v)
 
 /** Eingetippte Zahl, mit Komma oder Punkt; null: keine oder keine mögliche. „2.000“ sind auf Deutsch zweitausend, so zeigt die App es selbst an. */
-internal fun number(text: String, max: Double = 100_000.0): Double? {
+internal fun number(text: String, max: Double = 100_000.0, min: Double = 0.0): Double? {
     val group = tr(".", ",")
-    val t = text.trim().let { if (Regex("""[1-9]\d{0,2}(\$group\d{3})+([.,]\d+)?""").matches(it)) it.replace(Regex("""\$group(?=\d{3}(\D|$))"""), "") else it }
-    return t.replace(',', '.').toDoubleOrNull()?.takeIf { it in 0.0..max }
+    val t = text.trim().let { if (Regex("""-?[1-9]\d{0,2}(\$group\d{3})+([.,]\d+)?""").matches(it)) it.replace(Regex("""\$group(?=\d{3}(\D|$))"""), "") else it }
+    return t.replace(',', '.').toDoubleOrNull()?.takeIf { it in min..max }
 }
 
 /** Zahl fürs Eingabefeld: ohne Tausenderpunkt, den [number] nicht lesen könnte. */
