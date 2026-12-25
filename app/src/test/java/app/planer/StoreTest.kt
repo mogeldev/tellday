@@ -4,6 +4,7 @@ import android.database.sqlite.SQLiteDatabase
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -12,6 +13,8 @@ import java.time.LocalDate
 
 @RunWith(RobolectricTestRunner::class)
 class StoreTest {
+    @Before fun empty() = Store.load(File.createTempFile("leer", ".db").apply { delete() })
+
     @Test
     fun crudValidationAndPersistence() {
         val f = File.createTempFile("planer", ".db").apply { delete() }
@@ -51,7 +54,6 @@ class StoreTest {
 
     @Test
     fun oneBadEntryNeverMakesAListUnreadable() {
-        Store.load(File.createTempFile("emoji", ".db").apply { delete() })
         val change = mutableListOf<Change>()
         val task = Store.record(change) { Store.add("tasks", JSONObject().put("title", "Kino \uD83C")) }.getInt("id") // halbes Emoji
         Store.update("tasks", task, JSONObject().put("note", "\uD83C"))
@@ -66,7 +68,6 @@ class StoreTest {
 
     @Test
     fun aRejectedChangeEndsTheRecording() {
-        Store.load(File.createTempFile("record", ".db").apply { delete() })
         val agent = mutableListOf<Change>()
         assertThrows(IllegalArgumentException::class.java) { Store.record(agent) { Store.add("tasks", JSONObject()) } }
         Store.add("tasks", JSONObject().put("title", "vom Nutzer")) // gehört nicht zu „Änderungen rückgängig machen“ der KI
@@ -77,7 +78,6 @@ class StoreTest {
 
     @Test
     fun exercisesBelongToAPlanAndGoWithIt() {
-        Store.load(File.createTempFile("plans", ".db").apply { delete() })
         val first = Store.add("fitness", exercise()).getInt("plan") // ohne Plan: legt den ersten an
         assertEquals("Mein Plan", Store.list("plans").single().getString("name"))
         assertEquals(first, Store.add("fitness", exercise()).getInt("plan"))
@@ -91,7 +91,6 @@ class StoreTest {
 
     @Test
     fun shoppingItemsBelongToAListAndGoWithIt() {
-        Store.load(File.createTempFile("lists", ".db").apply { delete() })
         fun item(list: Int?) = JSONObject().put("name", "Milch").put("list", list)
         val first = Store.add("shopping", item(null)).getInt("list")
         val second = Store.add("lists", JSONObject().put("name", "Baumarkt")).getInt("id")
@@ -125,7 +124,6 @@ class StoreTest {
 
     @Test
     fun notesNeedTitleOrTextAndRememberLastEdit() {
-        Store.load(File.createTempFile("notes", ".db").apply { delete() })
         assertThrows(IllegalArgumentException::class.java) { Store.add("notes", JSONObject().put("title", " ").put("text", "")) }
         val n = Store.add("notes", JSONObject().put("title", "Nur Titel").put("text", "").put("edited", "2020-01-01T00:00:00"))
         assertTrue(n.getString("edited") > "2026") // setzt immer die App, nie der Aufrufer
@@ -159,7 +157,6 @@ class StoreTest {
 
     @Test
     fun singleDaysOfASeriesCanBeDeleted() {
-        Store.load(File.createTempFile("skip", ".db").apply { delete() })
         val id = Store.add("calendar", event("2026-01-05T09:00", "weekly", "2026-01-19")).getInt("id")
         fun e() = Store.list("calendar").single()
         skipOccurrence(e(), LocalDate.of(2026, 1, 12))
@@ -172,7 +169,6 @@ class StoreTest {
 
     @Test
     fun invalidSeriesTasksAndMemoriesAreRejected() {
-        Store.load(File.createTempFile("valid", ".db").apply { delete() })
         fun rejected(kind: String, item: JSONObject) { assertThrows("$item", IllegalArgumentException::class.java) { Store.add(kind, item) } }
         rejected("calendar", JSONObject().put("start", "2026-01-05T09:00")) // ohne Titel stürzte der Kalender ab
         // Damit könnte der Wecker nicht rechnen, die App stürzte bei jedem Start ab oder hinge
@@ -193,7 +189,6 @@ class StoreTest {
 
     @Test
     fun repeatingTasksMoveToTheirNextDayWhenDone() {
-        Store.load(File.createTempFile("repeat", ".db").apply { delete() })
         fun task(due: Any?, repeat: String?, remind: String? = null) = Store.add("tasks", JSONObject().put("title", "x").put("due", due?.toString()).put("repeat", repeat).put("remind_at", remind)).getInt("id")
         fun change(id: Int, key: String, value: Any) = Store.update("tasks", id, JSONObject().put(key, value))!!
         fun done(id: Int) = change(id, "done", true).also { assertFalse(it.optBoolean("done")) }.getString("due")
@@ -266,7 +261,6 @@ class StoreTest {
 
     @Test
     fun undoRestoresEverythingButLaterChanges() {
-        Store.load(File.createTempFile("undo", ".db").apply { delete() })
         fun all() = Store.KINDS.associateWith { k -> Store.list(k).map { it.toString() } }
         val list = Store.add("lists", JSONObject().put("name", "Markt")).getInt("id")
         val milk = Store.add("shopping", JSONObject().put("name", "Milch").put("list", list)).getInt("id")
@@ -310,7 +304,6 @@ class StoreTest {
 
     @Test
     fun manyAreDeletedWithOneChangeAndCanBeRestored() {
-        Store.load(File.createTempFile("bulk", ".db").apply { delete() })
         val ids = (1..3).map { Store.add("tasks", JSONObject().put("title", "$it")).getInt("id") }
         val told = mutableListOf<String>()
         Store.onChange = { told += it }
@@ -326,7 +319,6 @@ class StoreTest {
 
     @Test
     fun widgetShowsTheDay() {
-        Store.load(File.createTempFile("widget", ".db").apply { delete() })
         val monday = LocalDate.of(2026, 12, 21)
         assertEquals(emptyList<String>(), TodayWidget.lines(monday, null))
         Store.add("calendar", event("2026-12-21T18:00").put("title", "Kino"))
