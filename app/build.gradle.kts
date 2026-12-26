@@ -13,8 +13,8 @@ android {
         applicationId = "app.planer"
         minSdk = 29 // MediaStore.Downloads
         targetSdk = 35
-        versionCode = 7
-        versionName = "1.6"
+        versionCode = 8
+        versionName = "1.7"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") } // Handys + Emulator
         externalNativeBuild {
             // Sprach-Engine immer optimiert bauen, im Debug-Build wäre sie um ein Vielfaches langsamer
