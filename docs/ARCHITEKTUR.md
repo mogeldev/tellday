@@ -570,7 +570,15 @@ adb install -r app\build\outputs\apk\release\app-release.apk
 
 `assembleDebug` baut eine Version zur Fehlersuche (deutlich größer und langsamer). Der erste Build dauert deutlich länger, weil er die Sprach-Engine für beide Architekturen kompiliert. Ihre Zwischendateien liegen in `~/.planer-cxx`, weil tiefe Projektpfade unter Windows sonst das 260-Zeichen-Limit sprengen.
 
-> **Schlüssel sichern:** Beide Versionen sind mit `~/.android/debug.keystore` signiert. Android nimmt Updates nur mit demselben Schlüssel an. Geht die Datei verloren, muss die App deinstalliert werden, und ihre Daten sind weg. Deshalb eine Kopie außerhalb des PCs aufbewahren.
+**Schlüssel:** Beide Versionen brauchen den Signaturschlüssel von Tellday. Er liegt außerhalb des Repos, eine Zeile in `~/.gradle/gradle.properties` zeigt auf die Datei mit den Angaben dazu:
+
+```properties
+tellday.keystore=D:/Pfad/zu/tellday-keystore.properties
+```
+
+Darin stehen `storeFile` (relativ zu dieser Datei), `storePassword`, `keyAlias` und `keyPassword`. Fehlt die Zeile oder eine der Dateien, bricht der Build sofort mit „Signaturschlüssel fehlt“ ab, statt eine APK zu bauen, die kein Update sein kann. `testDebugUnitTest` läuft auch ohne.
+
+> **Schlüssel sichern:** Android nimmt Updates nur mit demselben Schlüssel an. Geht die Datei verloren, muss die App deinstalliert werden, und ihre Daten sind weg. Deshalb eine Kopie außerhalb des PCs aufbewahren.
 
 | Komponente | Version |
 |------------|---------|
@@ -587,7 +595,7 @@ adb install -r app\build\outputs\apk\release\app-release.apk
 | ZXing Android Embedded | 4.3.0 |
 | Test: JUnit / Robolectric | 4.13.2 / 4.14.1 |
 
-Release-Build: signiert mit demselben Schlüssel wie der Debug-Build (`~/.android/debug.keystore`), damit sich beide übereinander installieren lassen. R8 lässt ungenutzten Bibliothekscode weg; die Tests prüfen nur die unverkleinerte Debug-Version, nach größeren Änderungen deshalb die Release-APK kurz von Hand ausprobieren. Der Schlüssel hat das Standardpasswort von Android. Für einen Verkauf oder den Play Store sollte ein eigener her, und zwar vor der ersten Weitergabe: Danach lässt er sich für installierte Apps nicht mehr einfach wechseln.
+Release-Build: signiert mit demselben Schlüssel wie der Debug-Build (siehe oben), damit sich beide übereinander installieren lassen. R8 lässt ungenutzten Bibliothekscode weg; die Tests prüfen nur die unverkleinerte Debug-Version, nach größeren Änderungen deshalb die Release-APK kurz von Hand ausprobieren. Der Schlüssel hat das Standardpasswort von Android. Für einen Verkauf oder den Play Store sollte ein eigener her, und zwar vor der ersten Weitergabe: Danach lässt er sich für installierte Apps nicht mehr einfach wechseln.
 
 **Lizenzen:** Eigene Teile stehen unter der PolyForm Strict License ([LICENSE.md](../LICENSE.md)), fremde unter ihrer eigenen ([NOTICE.md](../NOTICE.md)). Die Lizenztexte der fremden Teile liegen in `app/src/main/assets/THIRD-PARTY-NOTICES.md` und damit auch in jeder APK, denn MIT und Apache 2.0 verlangen sie bei der Weitergabe. Kommt eine Bibliothek oder ein Sprachmodell dazu, dort ergänzen.
 

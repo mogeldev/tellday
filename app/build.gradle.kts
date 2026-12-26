@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -29,10 +31,24 @@ android {
             buildStagingDirectory = file("${System.getProperty("user.home")}/.planer-cxx")
         }
     }
-    // Derselbe Schlüssel wie der Debug-Build: Updates lassen sich über die vorhandene App installieren
+    // Updates nimmt Android nur mit demselben Schlüssel an, deshalb nicht der Debug-Schlüssel des PCs: Den teilen sich alle Projekte.
+    // Die Gradle-Eigenschaft tellday.keystore nennt die Datei mit den Angaben dazu. Fehlt sie, entsteht keine APK, die Tests laufen trotzdem.
+    signingConfigs {
+        create("tellday") {
+            val f = providers.gradleProperty("tellday.keystore").orNull?.let { file(it) }
+            if (f?.isFile == true) {
+                val p = Properties().apply { f.inputStream().use { load(it) } }
+                storeFile = f.resolveSibling(p.getValue("storeFile") as String)
+                storePassword = p.getValue("storePassword") as String
+                keyAlias = p.getValue("keyAlias") as String
+                keyPassword = p.getValue("keyPassword") as String
+            }
+        }
+    }
     buildTypes {
+        debug { signingConfig = signingConfigs.getByName("tellday") } // lässt sich so über die Release-Version installieren
         release {
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("tellday")
             // Ungenutzten Bibliothekscode weglassen: macht zwei Drittel der APK aus
             isMinifyEnabled = true
             isShrinkResources = true
@@ -53,6 +69,13 @@ android {
         }
     }
     packaging { jniLibs.useLegacyPackaging = true } // Bibliotheken entpacken: ggml sucht seine CPU-Varianten in einem Ordner
+}
+
+// Ohne Schlüssel baute Gradle stillschweigend eine unsignierte APK. Vor dem ersten Task prüfen: Die Sprach-Engine zu kompilieren dauert Minuten
+gradle.taskGraph.whenReady {
+    val key = android.signingConfigs.getByName("tellday").storeFile
+    if (key?.isFile != true && allTasks.any { it.project == project && it.name in listOf("packageDebug", "packageRelease") })
+        throw GradleException("Signaturschlüssel fehlt (${key ?: "tellday.keystore in ~/.gradle/gradle.properties zeigt auf keine Datei"}), siehe docs/ARCHITEKTUR.md, Abschnitt Build")
 }
 
 dependencies {
