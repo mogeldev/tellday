@@ -112,6 +112,7 @@ Unter **⚙ → Persönlichkeit** wählst du, wie die KI mit dir redet. Die Wahl
 | Guter Freund / Gute Freundin | locker und herzlich, per Du, mit trockenem Humor und höchstens einem Emoji |
 | Trainer / Trainerin | motivierend, lobt konkret, nennt den nächsten Schritt, weist passend auf Training und offene Aufgaben hin |
 | Kurz und knapp (Mann / Frau) | so wenige Wörter wie möglich, kein Smalltalk; Links, Warnungen und Rückfragen bleiben |
+| Yani | chaotische gute Freundin: faul, ruppig und anhänglich, meckert gern und hängt „nya“ an ihre Sätze, am Telefon nur ab und zu; Aufträge erledigt sie trotzdem sofort (nur weiblich) |
 
 Männliche und weibliche Variante unterscheiden sich dort, wo die KI von sich selbst spricht, und in der Stimme am [Telefon](#telefonieren).
 
@@ -232,7 +233,7 @@ Du sprichst, die KI antwortet mit einer Stimme, und danach hört sie wieder zu. 
 **Einstellen** unter **⚙ → Telefonieren**
 
 - **Sprachausgabe:** *Tellday* klingt am natürlichsten und lädt einmalig 137 MB. *Android* nimmt die Sprachausgabe, die schon im Handy steckt, ohne Download. Welche Stimmen es dort gibt, bestimmen Handy und Android-Einstellungen (**Stimmen von Android verwalten**). Tellday nimmt nur Stimmen, die ohne Internet auskommen.
-- **Stimme:** Sie gehört zur Persönlichkeit: Die gute Freundin, die Trainerin und die weibliche kurze Variante sprechen als Frau, die männlichen als Mann. Nur bei *Standard* wählst du selbst zwischen *Frau* (hell und freundlich) und *Mann* (tief und lebhaft). Bei der Sprachausgabe von Android erkennt die App das Geschlecht am Namen der Stimme. Kennt sie ihn nicht, verstellt sie die Tonhöhe.
+- **Stimme:** Sie gehört zur Persönlichkeit: Die gute Freundin, die Trainerin, die weibliche kurze Variante und Yani sprechen als Frau, die männlichen als Mann. Nur bei *Standard* wählst du selbst zwischen *Frau* (hell und freundlich) und *Mann* (tief und lebhaft). Bei der Sprachausgabe von Android erkennt die App das Geschlecht am Namen der Stimme. Kennt sie ihn nicht, verstellt sie die Tonhöhe.
 - **KI-Modell:** *Wie im Chat* oder ein eigenes nur fürs Telefonieren. Ein schnelles Modell ohne langes Nachdenken verkürzt die Pausen am meisten. 
 - **Denkaufwand:** Weniger Nachdenken heißt kürzere Pausen. *Automatisch* nimmt den Denkaufwand des Chats, bei einem eigenen Modell *Standard*. *Aus* ist am schnellsten, kann aber nicht jedes Modell: Meldet der Anbieter einen Fehler, stelle wieder *Automatisch* ein.
 

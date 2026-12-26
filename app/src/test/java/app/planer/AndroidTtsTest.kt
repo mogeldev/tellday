@@ -33,7 +33,7 @@ class AndroidTtsTest {
     @Test
     fun aPersonalityBringsItsOwnVoice() {
         Tts.choose(app, CallVoice.MANN)
-        for ((p, v) in listOf(Persona.KUMPELINE to CallVoice.FRAU, Persona.COACHIN to CallVoice.FRAU, Persona.MINIMALISTIN to CallVoice.FRAU, Persona.KUMPEL to CallVoice.MANN, Persona.COACH to CallVoice.MANN, Persona.MINIMALIST to CallVoice.MANN)) {
+        for ((p, v) in listOf(Persona.KUMPELINE to CallVoice.FRAU, Persona.COACHIN to CallVoice.FRAU, Persona.MINIMALISTIN to CallVoice.FRAU, Persona.YANI to CallVoice.FRAU, Persona.KUMPEL to CallVoice.MANN, Persona.COACH to CallVoice.MANN, Persona.MINIMALIST to CallVoice.MANN)) {
             Agent.choosePersona(app, p)
             assertEquals(p.name, v, Tts.voice(app))
             // Text und Stimme dürfen sich nicht widersprechen
