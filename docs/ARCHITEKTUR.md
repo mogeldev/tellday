@@ -334,6 +334,7 @@ Voice.recognize() ─► Text ─► Chat.send(…, live) ─► Agent.request(s
 - **Threads:** halb so viele wie Kerne, höchstens 4. Landet ein Thread auf einem langsamen Kern, warten alle auf ihn.
 - **Zahlen:** Das Modell kennt nur Buchstaben. Der Prompt bittet die KI, alles auszuschreiben, `speakable` fängt den Rest ab, mit eigenen Regeln je Sprache (`german`, `english`).
 - **Sprache:** `nativeSay` gibt der Engine die Sprache der App mit (`options.language`). Die Klangvorlagen sind für beide dieselben.
+- **Tempo:** fest 1,25-fach (`options.speed` in `tts.cpp`, möglich sind 0,7 bis 1,6). Die Engine spricht dabei selbst schneller, die Tonhöhe bleibt. Für die Stimme von Android gilt das nicht.
 
 Gemessen auf einem Mittelklasse-Handy (Snapdragon 7s Gen 2, 8 Kerne), mit einer Test-App und Articulinos eigenem ggml:
 

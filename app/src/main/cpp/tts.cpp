@@ -45,6 +45,7 @@ Java_app_planer_Tts_nativeSay(JNIEnv *env, jobject, jlong handle, jbyteArray utf
     std::vector<float> all;
     articulino_options options = articulino_default_options();
     options.language = english ? ARTICULINO_LANG_EN : ARTICULINO_LANG_DE;
+    options.speed = 1.25f; // normales Tempo klingt im Gespräch zu langsam
     if (articulino_say(reinterpret_cast<articulino_context *>(handle), text.data(), &options, append, &all)) {
         throwIo(env);
         return nullptr;
