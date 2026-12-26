@@ -147,17 +147,19 @@ class Endpointer {
     }
 }
 
-/** Wie lange am Mikrofon schon nichts kam, gezählt in Stücken von [Endpointer.BLOCK]. Stummschalten und Aufheben beginnen von vorn. */
+/** Wie lange am Mikrofon schon nichts kam, gezählt in Stücken von [Endpointer.BLOCK]. Stummschalten und Aufheben beginnen von vorn, Weggehen und Zurückkommen auch. */
 class Silence {
     var blocks = 0
         private set
     private var muted = false
+    private var away = false
 
-    /** false: lange genug still, auflegen. */
-    fun add(speaking: Boolean, muted: Boolean): Boolean {
-        blocks = if (speaking || muted != this.muted) 0 else blocks + 1
+    /** [away]: Der Nutzer ist gerade in einer anderen App oder sieht ein Video. false: lange genug still, auflegen. */
+    fun add(speaking: Boolean, muted: Boolean, away: Boolean = false): Boolean {
+        blocks = if (speaking || muted != this.muted || away != this.away) 0 else blocks + 1
         this.muted = muted
-        return blocks < (if (muted) 5 * 60 else 60) * (Voice.RATE / Endpointer.BLOCK)
+        this.away = away
+        return blocks < (if (muted || away) 5 * 60 else 60) * (Voice.RATE / Endpointer.BLOCK)
     }
 }
 
@@ -209,6 +211,9 @@ class Patience {
     }
 }
 
+/** Klingelt oder läuft ein echter Anruf? [before] ist der Modus zu Beginn des Telefonats: Manche App lässt ihren stehen. */
+fun phoning(mode: Int, before: Int) = mode != AudioManager.MODE_NORMAL && mode != before
+
 /**
  * Telefonat mit der KI im offenen Chat: zuhören, erkennen, antworten lassen, vorlesen, wieder zuhören. Das Mikrofon ist aus, solange die KI spricht:
  * Sie hörte sich sonst selbst. Alle Funktionen auf dem Main-Thread.
@@ -246,6 +251,7 @@ object Call {
     @Volatile private var soundUntil = 0L // bis dahin ist noch etwas zu hören
     @Volatile private var quick = true
     @Volatile private var finished = false // Antippen beim Sprechen: Satz zu Ende
+    @Volatile private var shared = false // eine andere App spielt gerade Ton, z. B. ein Video
 
     private fun needed(ctx: Context): List<ModelFile> = listOfNotNull(Voice.model(ctx), Tts.takeIf { it.engine(ctx) == CallEngine.TELLDAY })
 
@@ -259,14 +265,15 @@ object Call {
         if (job?.isCompleted == false || Voice.status != null || chat.busy) return
         val app = ctx.applicationContext
         this.chat = chat
-        muted = false; heard = ""; said = ""; since = 0
+        muted = false; heard = ""; said = ""; since = 0; shared = false
         state = State.LOADING
         Voice.status = State.LOADING.title // sperrt das Diktat
-        WorkService.begin(app)
+        if (missing(app).isEmpty()) WorkService.beginCall(app) else WorkService.begin(app) // jetzt, solange die App zu sehen ist: Später verbietet Android das Mikrofon im Hintergrund
         val audio = app.getSystemService(AudioManager::class.java)
-        // Hält Musik an. Ein echter Anruf nimmt uns den Ton weg: dann auflegen
+        // Hält Musik an. Startet der Nutzer danach selbst ein Video, läuft beides nebeneinander
         val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(SOUND)
-            .setOnAudioFocusChangeListener { if (it == AudioManager.AUDIOFOCUS_LOSS || it == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) hangUp() }.build()
+            .setOnAudioFocusChangeListener { shared = it == AudioManager.AUDIOFOCUS_LOSS || it == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT }.build()
+        var phone: Job? = null
         job = scope.launch {
             try {
                 val model = Voice.model(app)
@@ -278,6 +285,9 @@ object Call {
                 }
                 withContext(Dispatchers.Default) { Tts.open(app); Voice.recognize(app, model, FloatArray(0)) }
                 if (audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) throw IOException(tr("Ein anderer Anruf läuft", "Another call is in progress"))
+                // Den Ton nimmt uns auch ein Video weg, einen echten Anruf verrät nur der Modus: dann auflegen
+                val before = audio.mode
+                phone = launch { while (!phoning(audio.mode, before)) delay(300); hangUp() }
                 chat.changes.clear()
                 since = System.currentTimeMillis()
                 while (true) {
@@ -303,12 +313,13 @@ object Call {
             } catch (e: Exception) {
                 if (isActive) Toast.makeText(app, tr("Telefonat beendet: ${e.message}", "Call ended: ${e.message}"), Toast.LENGTH_LONG).show()
             } finally {
+                phone?.cancel()
                 audio.abandonAudioFocusRequest(focus)
                 state = null
                 // Erst danach ist das Telefonat vorbei: Sonst schlösse es womöglich die Stimme des nächsten
                 withContext(NonCancellable + Dispatchers.Default) { Tts.close() }
                 Voice.status = null
-                WorkService.end()
+                WorkService.endCall()
             }
         }
     }
@@ -367,7 +378,7 @@ object Call {
                     ear.pause = Endpointer.THINKING
                 } else guess?.let { if (it.isCompleted && it.getCompletionExceptionOrNull() == null && !unfinished(it.getCompleted())) ear.pause = Endpointer.PAUSE }
                 if (!ear.speaking) finished = false // vor dem ersten Wort angetippt: Der Satz endete sonst, sobald er beginnt
-                val waiting = silence.add(ear.speaking, off)
+                val waiting = silence.add(ear.speaking, off, shared || !MainActivity.visible)
                 // Mikrofonsperre: Android liefert lauter Nullen statt eines Fehlers
                 if (!sound && !off && silence.blocks > 3 * SECOND) throw IOException(tr("Mikrofon ist gesperrt oder wird von einer anderen App benutzt", "The microphone is blocked or in use by another app"))
                 isActive && sentence == null && waiting
@@ -406,7 +417,7 @@ object Call {
                     delay(200)
                 }
             }
-            speak(queue)
+            speak(app, queue)
             company.cancel()
         }
     }
@@ -414,7 +425,7 @@ object Call {
     private fun now() = SystemClock.elapsedRealtime()
 
     /** Rechnet einen Satz voraus, während der vorige läuft. */
-    private suspend fun speak(sentences: Channel<String>) = withContext(Dispatchers.IO) {
+    private suspend fun speak(app: Context, sentences: Channel<String>) = withContext(Dispatchers.IO) {
         val sounds = Channel<FloatArray>(1)
         launch(Dispatchers.Default) {
             for (s in sentences) Tts.prepare(s).takeIf { it.any(Char::isLetterOrDigit) }?.let {
@@ -426,6 +437,9 @@ object Call {
         val size = maxOf(AudioTrack.getMinBufferSize(Tts.RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT), Tts.RATE * 4 / 5) // 0,2 s
         val track = AudioTrack.Builder().setAudioAttributes(SOUND).setBufferSizeInBytes(size)
             .setAudioFormat(AudioFormat.Builder().setSampleRate(Tts.RATE).setEncoding(AudioFormat.ENCODING_PCM_FLOAT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build()).build()
+        val audio = app.getSystemService(AudioManager::class.java)
+        val quieter = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK).setAudioAttributes(SOUND).build()
+        var lowered = false
         try {
             var written = 0
             // In kleinen Stücken, damit Antippen sofort wirkt
@@ -436,6 +450,7 @@ object Call {
                 }
             }
             for (pcm in sounds) {
+                if (shared && !lowered) { lowered = true; audio.requestAudioFocus(quieter) } // das Video wird leiser, solange die KI spricht
                 if (written == 0) track.play()
                 soundUntil = maxOf(now(), soundUntil) + pcm.size * 1000L / Tts.RATE
                 this@Call.state = State.SPEAKING
@@ -451,6 +466,7 @@ object Call {
         } finally {
             track.pause() // verstummt sofort, stop() spielte den Puffer noch zu Ende
             track.release()
+            if (lowered) audio.abandonAudioFocusRequest(quieter)
         }
     }
 

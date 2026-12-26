@@ -1,11 +1,14 @@
 package app.planer
 
+import android.content.pm.ServiceInfo
+import android.media.AudioManager
 import android.os.Looper
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -134,6 +137,56 @@ class CallTest {
         assertFalse(wait(2, false))
         silence = Silence()
         assertFalse(wait(301, true))
+    }
+
+    @Test
+    fun watchingAVideoGivesMoreTime() {
+        val silence = Silence()
+        fun wait(seconds: Int, away: Boolean) = (1..seconds * 50).all { silence.add(false, false, away) }
+        assertTrue(wait(50, false))
+        assertTrue(wait(290, true)) // in einer anderen App
+        assertTrue(wait(50, false)) // wieder da: von vorn
+        assertFalse(wait(20, false))
+        assertFalse(wait(310, true))
+    }
+
+    @Test
+    fun onlyARealPhoneCallHangsUp() {
+        assertFalse(phoning(AudioManager.MODE_NORMAL, AudioManager.MODE_NORMAL)) // ein Video ändert den Modus nicht
+        assertTrue(phoning(AudioManager.MODE_RINGTONE, AudioManager.MODE_NORMAL))
+        assertTrue(phoning(AudioManager.MODE_IN_CALL, AudioManager.MODE_NORMAL))
+        assertTrue(phoning(AudioManager.MODE_IN_COMMUNICATION, AudioManager.MODE_NORMAL)) // z. B. WhatsApp
+        assertFalse(phoning(AudioManager.MODE_IN_COMMUNICATION, AudioManager.MODE_IN_COMMUNICATION)) // stand schon vorher so
+        assertFalse(phoning(AudioManager.MODE_NORMAL, AudioManager.MODE_IN_COMMUNICATION))
+    }
+
+    @Test
+    fun aCallKeepsTheMicrophoneInTheBackground() {
+        fun start() = Robolectric.buildService(WorkService::class.java).create().startCommand(0, 1).get()
+        fun shown(s: WorkService) = shadowOf(s).lastForegroundNotification
+        fun title(s: WorkService) = shown(s).extras.getString("android.title")
+        WorkService.begin(app) // die KI arbeitet noch in einem anderen Chat
+        val service = start()
+        assertEquals("Tellday arbeitet …", title(service))
+        assertFalse(WorkService.listening)
+        WorkService.beginCall(app)
+        assertTrue(WorkService.listening)
+        assertEquals(ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE, service.foregroundServiceType)
+        assertEquals("Telefonat mit Tellday", title(service))
+        assertEquals(listOf("Auflegen"), shown(service).actions.map { it.title.toString() })
+        WorkService.endCall()
+        assertFalse(WorkService.listening)
+        assertFalse(shadowOf(service).isStoppedBySelf) // der andere Chat arbeitet weiter, ohne Mikrofon
+        assertEquals("Tellday arbeitet …", title(service))
+        assertEquals(ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC, service.foregroundServiceType)
+        WorkService.end()
+        assertTrue(shadowOf(service).isStoppedBySelf)
+
+        WorkService.beginCall(app) // nur das Telefonat
+        val second = start()
+        assertTrue(WorkService.listening)
+        WorkService.endCall()
+        assertTrue(shadowOf(second).isStoppedBySelf)
     }
 
     @Test

@@ -9,7 +9,9 @@ import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.graphics.drawable.Icon
+import android.os.Build
 import android.os.PowerManager
 import org.json.JSONObject
 import java.time.Instant
@@ -153,33 +155,57 @@ class WorkService : Service() {
     override fun onBind(intent: Intent?) = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == HANG_UP) {
+            Call.hangUp()
+            if (instance == null) stopSelf()
+            return START_NOT_STICKY
+        }
         getSystemService(NotificationManager::class.java)
             .createNotificationChannel(NotificationChannel("arbeit", tr("Arbeitet im Hintergrund", "Working in the background"), NotificationManager.IMPORTANCE_LOW))
-        startForeground(
-            -1, // Termine haben positive IDs
-            Notification.Builder(this, "arbeit")
-                .setSmallIcon(android.R.drawable.stat_notify_sync)
-                .setContentTitle(tr("Tellday arbeitet …", "Tellday is working …"))
-                .setContentIntent(PendingIntent.getActivity(this, -1, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
-                .build(),
-        )
+        show()
         instance = this
         awake.acquire(6 * 3_600_000L)
         if (running == 0) finish() // war schon fertig, bevor der Dienst lief
         return START_NOT_STICKY
     }
 
+    /** Meldet den Dienst passend zur Arbeit an: Nur mit dem Typ Mikrofon hört ein Telefonat auch im Hintergrund noch etwas. */
+    private fun show() {
+        val note = Notification.Builder(this, "arbeit")
+            .setContentIntent(PendingIntent.getActivity(this, -1, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
+        if (calling) {
+            note.setSmallIcon(android.R.drawable.ic_menu_call).setContentTitle(tr("Telefonat mit Tellday", "Call with Tellday")).setContentText(tr("Läuft weiter, antippen zum Zurückkehren", "Still running, tap to return"))
+                .addAction(Notification.Action.Builder(null as Icon?, tr("Auflegen", "Hang up"), PendingIntent.getService(this, -1, Intent(this, WorkService::class.java).setAction(HANG_UP), PendingIntent.FLAG_IMMUTABLE)).build())
+            if (Build.VERSION.SDK_INT >= 31) note.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+            // Android 10 kennt den Typ noch nicht und braucht ihn auch nicht
+            val type = if (Build.VERSION.SDK_INT >= 30) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            listening = runCatching { startForeground(-1, note.build(), type) }.isSuccess // -1: Termine haben positive IDs
+            if (listening) return
+        }
+        note.setSmallIcon(android.R.drawable.stat_notify_sync).setContentTitle(tr("Tellday arbeitet …", "Tellday is working …")).setContentText(null).setActions()
+        startForeground(-1, note.build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+    }
+
+    /** Aus der App-Übersicht gewischt: Das Telefonat liefe sonst unsichtbar weiter. */
+    override fun onTaskRemoved(rootIntent: Intent?) = Call.hangUp()
+
     /** Android 15 erlaubt höchstens 6 Stunden am Tag im Hintergrund und beendet sonst die App. */
     override fun onTimeout(startId: Int, fgsType: Int) = finish()
 
     private fun finish() {
         instance = null
+        listening = false
         awake.release()
         stopSelf()
     }
 
     companion object {
+        private const val HANG_UP = "app.planer.HANG_UP"
         private var running = 0
+        private var calling = false
+        /** Das Mikrofon bleibt auch im Hintergrund an. */
+        var listening = false
+            private set
         private var instance: WorkService? = null // erst nach startForeground: vorher stoppen ließe die App abstürzen
 
         fun begin(ctx: Context) {
@@ -189,6 +215,22 @@ class WorkService : Service() {
 
         fun end() {
             if (--running == 0) instance?.finish()
+        }
+
+        /** Wie [begin], für ein Telefonat. Der Dienst kann schon laufen und braucht dann den anderen Typ. */
+        fun beginCall(ctx: Context) {
+            running++
+            calling = true
+            instance?.show() ?: runCatching { ctx.startForegroundService(Intent(ctx, WorkService::class.java)) }
+        }
+
+        /** Endet das Telefonat, arbeitet die KI vielleicht noch weiter: dann ohne Mikrofon. */
+        fun endCall() {
+            val was = calling
+            calling = false
+            listening = false
+            if (was && running > 1) instance?.let { runCatching { it.show() } }
+            end()
         }
     }
 }

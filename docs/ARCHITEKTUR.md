@@ -319,7 +319,8 @@ Voice.recognize() ─► Text ─► Chat.send(…, live) ─► Agent.request(s
 - **Satzende:** `Endpointer` vergleicht die Lautstärke mit dem Grundrauschen, das er laufend mitschätzt. 120 ms laut beginnen einen Satz, 1,6 s leise beenden ihn.
 - **Denkpausen:** Nach 0,64 s Stille erkennt die App schon, was bisher gesagt ist. Klingt der Text unfertig (`unfinished`: letztes Wort wie „und“ oder „für“, Komma am Ende, kein Satzzeichen), verlängert sie die Pause auf 3 s. Spricht der Nutzer weiter, verfällt das Ergebnis, sonst ist es die Erkennung für die Antwort und kostet keine zusätzliche Zeit. Dauerte eine Erkennung länger als 2,5 s und länger als die Hälfte des Gesagten (große Whisper-Modelle, schwache Handys), entfällt das, bis es wieder schneller geht.
 - **Kein stummes Warten:** Solange die KI arbeitet, prüft `Call.answer`, wie lange nichts zu hören war. `Patience` sagt nach 2,5 s den aktuellen Schritt an (`step` übersetzt den Tool-Aufruf, jeden Satz nur einmal je Antwort), sonst nach 8 s ein Lebenszeichen, dann in langsam wachsenden Abständen. Die Ansagen kommen von der App, stehen nicht im Verlauf und gehen nicht an die KI.
-- **Nur im Vordergrund:** `MainActivity.onStop` legt auf (Android liefert im Hintergrund Stille), lässt einen Download aber weiterlaufen. Verliert die App den Tonfokus, z. B. durch einen Anruf, legt sie auch auf.
+- **Auch im Hintergrund:** `WorkService.beginCall` meldet den Dienst mit dem Typ `microphone` an, solange die App noch zu sehen ist. Ohne ihn liefert Android im Hintergrund Stille. Klappt das nicht (`WorkService.listening`), legt `MainActivity.onStop` auf. Wischt der Nutzer die App aus der Übersicht, endet das Telefonat (`onTaskRemoved`).
+- **Neben anderem Ton:** Verliert die App den Tonfokus, z. B. durch ein Video, läuft das Telefonat weiter (`shared`). Für jede Antwort holt `speak` ihn kurz mit `MAY_DUCK`, damit das Video leiser wird. Einen echten Anruf erkennt `phoning` am Modus des `AudioManager`, dann legt die App auf.
 - **Verlauf:** Das Gespräch läuft über denselben `Chat` wie Getipptes. `Live` trägt Modell und Textempfänger einer Runde. Nutzt sie ein anderes Modell als der Chat, bringt `neutralize` den Verlauf davor und danach auf das reine OpenAI-Format.
 - **Auflegen** während einer Antwort beendet nur Ton und Mikrofon; die KI erledigt ihren Auftrag im Chat zu Ende.
 
@@ -383,7 +384,7 @@ Mit `edited` gilt nur die letzte Minute als „seit dem letzten Aufruf“: Ein T
 
 ### Vordergrunddienst
 
-`WorkService` (in `Notify.kt`, Typ `dataSync`) läuft, solange ein Chat arbeitet oder ein Diktat samt Modell-Download läuft. Ohne ihn friert Android die App kurz nach dem Verlassen ein und trennt ihre Verbindungen. `begin`/`end` zählen die laufenden Arbeiten. Der Dienst stoppt sich selbst, und zwar erst nach `startForeground`, weil Android die App sonst beendet. Ein `WakeLock` hält den Prozessor bei ausgeschaltetem Bildschirm wach. Die Benachrichtigung „Tellday arbeitet …“ hat den eigenen, stillen Kanal `arbeit`; Android zeigt sie erst nach einigen Sekunden. Ab Android 15 sind im Hintergrund höchstens 6 Stunden am Tag erlaubt.
+`WorkService` (in `Notify.kt`, Typ `dataSync`, beim Telefonieren `microphone`) läuft, solange ein Chat arbeitet, ein Telefonat oder ein Diktat samt Modell-Download läuft. Ohne ihn friert Android die App kurz nach dem Verlassen ein und trennt ihre Verbindungen. `begin`/`end` zählen die laufenden Arbeiten. Der Dienst stoppt sich selbst, und zwar erst nach `startForeground`, weil Android die App sonst beendet. Ein `WakeLock` hält den Prozessor bei ausgeschaltetem Bildschirm wach. Die Benachrichtigung „Tellday arbeitet …“ hat den eigenen, stillen Kanal `arbeit`; Android zeigt sie erst nach einigen Sekunden. Beim Telefonieren heißt sie „Telefonat mit Tellday“, erscheint sofort und hat den Knopf **Auflegen**. Ab Android 15 sind für `dataSync` im Hintergrund höchstens 6 Stunden am Tag erlaubt.
 
 ---
 
@@ -430,6 +431,7 @@ Mit `edited` gilt nur die letzte Minute als „seit dem letzten Aufruf“: Ein T
 | `POST_NOTIFICATIONS` | Benachrichtigungen (Laufzeitabfrage ab Android 13) |
 | `RECEIVE_BOOT_COMPLETED` | Erinnerungen nach Neustart neu planen |
 | `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC` | KI-Antworten und Downloads laufen weiter, wenn die App im Hintergrund ist |
+| `FOREGROUND_SERVICE_MICROPHONE` | ein Telefonat läuft weiter, wenn die App im Hintergrund ist |
 | `WAKE_LOCK` | der Prozessor bleibt dabei auch bei ausgeschaltetem Bildschirm wach |
 | `USE_EXACT_ALARM` | pünktliche Erinnerungen ab Android 13 (für Kalender-Apps vorgesehen) |
 | `SCHEDULE_EXACT_ALARM` (bis API 32) | pünktliche Erinnerungen auf Android 12/12L |
@@ -529,7 +531,8 @@ Keine Speicher- oder Foto-Berechtigung: `MediaStore.Downloads` und der Foto-Pick
 | `CallTest.aPauseEndsTheSentenceEvenInANoisyRoom`, `aRoomThatGetsLouderDoesNotKeepTheSentenceOpen` | Beginn und Ende eines Satzes am Mikrofon, auch bei Rauschen |
 | `CallTest.anUnfinishedSentenceGetsMoreTimeUntilTheNextWord`, `halfSentencesAreRecognized` | Mehr Zeit zum Überlegen bei halben Sätzen |
 | `CallTest.voicesAreReadyToUse` | Klangvorlagen haben das erwartete Format |
-| `CallTest.unmutingAfterALongPauseDoesNotHangUp` | Stummschalten und Aufheben beginnen die Wartezeit von vorn |
+| `CallTest.unmutingAfterALongPauseDoesNotHangUp`, `watchingAVideoGivesMoreTime` | Stummschalten und Aufheben beginnen die Wartezeit von vorn, in einer anderen App ist sie länger |
+| `CallTest.onlyARealPhoneCallHangsUp`, `aCallKeepsTheMicrophoneInTheBackground` | Auflegen nur bei einem echten Anruf, Dienst mit Mikrofon und Knopf **Auflegen** |
 | `CallTest.aStreamGivesTheSameAnswerAsAPlainReply`, `aBrokenStreamIsAnErrorAndNotAnAnswer` | Datenstrom wird zur normalen Antwort, Abbrüche zum Fehler |
 | `CallTest.onThePhoneNothingIsDeletedWithoutAsking` | Löschen erst nach Rückfrage, eigenes Modell, Rückgängig fürs ganze Gespräch |
 | `CallTest.longWaitsAreFilledButShortOnesAreNot`, `stepsAreNamedInPlainWords` | Ansagen bei langem Warten, keine bei schnellen Antworten |

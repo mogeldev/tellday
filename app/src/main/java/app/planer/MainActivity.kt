@@ -131,8 +131,8 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         visible = false
-        // Im Hintergrund hörte das Mikrofon nur Stille. Ein Download läuft weiter
-        if (Call.state != Call.State.LOADING) Call.hangUp()
+        // Ein Telefonat läuft im Hintergrund weiter. Ohne den Dienst dafür hörte das Mikrofon dort nur Stille. Ein Download läuft immer weiter
+        if (Call.state != Call.State.LOADING && !WorkService.listening) Call.hangUp()
     }
 
     companion object {
@@ -205,7 +205,7 @@ fun App() {
     val snackbar = remember { SnackbarHostState() }
     val tabFont = with(LocalDensity.current) { 10.dp.toSp() } // wächst nicht mit der Schriftgröße: Sieben Namen passen sonst nicht nebeneinander
     val ctx = LocalContext.current
-    // Beim Diktieren und Telefonieren bleibt der Bildschirm an: Sonst liefert Android der App nur noch Stille
+    // Beim Diktieren und Telefonieren bleibt der Bildschirm an: Ein Diktat hörte sonst nur noch Stille
     val view = LocalView.current
     val calling = Call.state != null
     if (Voice.recording || calling) DisposableEffect(view) {

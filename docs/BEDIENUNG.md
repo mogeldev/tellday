@@ -225,10 +225,11 @@ Du sprichst, die KI antwortet mit einer Stimme, und danach hört sie wieder zu. 
 | Denkt nach … oder der aktuelle Schritt, z. B. „Ich schaue im Netz nach: …“ | Die KI arbeitet. Bleibt es länger still, sagt die App, was gerade passiert, oder dass die KI noch dran ist. | bricht ab |
 | Spricht | Das Mikrofon ist aus, damit sie sich nicht selbst hört. | sie verstummt, du bist dran |
 
-- **Stumm** schaltet das Mikrofon ab, **Auflegen** oder die Zurück-Taste beendet das Gespräch. Sagst du eine Minute lang nichts, legt die App von selbst auf (stumm geschaltet nach fünf Minuten).
+- **Stumm** schaltet das Mikrofon ab, **Auflegen** oder die Zurück-Taste beendet das Gespräch. Sagst du eine Minute lang nichts, legt die App von selbst auf (nach fünf Minuten, wenn du stumm geschaltet hast, in einer anderen App bist oder ein Video läuft).
 - **Löschen** macht die KI am Telefon erst, wenn du auf ihre Rückfrage Ja gesagt hast. Neues und Änderungen trägt sie sofort ein. Nach dem Auflegen kannst du alles aus dem Gespräch über dem Eingabefeld zurücknehmen.
 - Das Gespräch steht als Text im Chat, du kannst dort tippend weitermachen.
-- Bleib in der App: Verlässt du sie oder schaltest den Bildschirm aus, legt sie auf. Was die KI gerade erledigt, macht sie noch fertig. Auch ein echter Anruf beendet das Gespräch.
+- **Andere Apps:** Das Gespräch läuft weiter, wenn du Tellday verlässt oder den Bildschirm ausschaltest. In der Benachrichtigung „Telefonat mit Tellday“ kannst du auflegen oder zurückkehren. Wischst du Tellday aus der App-Übersicht oder kommt ein echter Anruf, endet es. Was die KI gerade erledigt, macht sie noch fertig.
+- **Videos und Musik** laufen neben dem Gespräch weiter, wenn du sie nach dem Abheben startest. Solange die KI spricht, werden sie leiser. Nimm dafür am besten Kopfhörer: Über den Lautsprecher hört das Mikrofon das Video mit, und die App hält es für dich.
 
 **Einstellen** unter **⚙ → Telefonieren**
 
@@ -457,7 +458,7 @@ Der Agent speichert Dateien über das Tool `create_file` im öffentlichen Ordner
 | „Spracheingabe: Mikrofon ist gesperrt oder wird von einer anderen App benutzt“ | z. B. ein Anruf, oder das Mikrofon ist in den Schnelleinstellungen gesperrt | Anruf oder andere App beenden, Sperre aufheben |
 | „Telefonat beendet: Android hat keine … Stimme“ | In Android ist für die Sprache der App keine Stimme installiert | **⚙ → Telefonieren → Stimmen von Android verwalten**, dort eine laden, oder *Tellday* wählen |
 | „Telefonat beendet: Ein anderer Anruf läuft“ | Eine andere App hält den Ton fest | Anruf dort beenden |
-| Im Telefonat endet dein Satz nicht | Musik, Fernseher oder Stimmen im Raum: Die App hört keine Pause | in die Mitte tippen, wenn du fertig bist |
+| Im Telefonat endet dein Satz nicht | Musik, Fernseher, ein Video auf dem Handy oder Stimmen im Raum: Die App hört keine Pause | in die Mitte tippen, wenn du fertig bist, oder Kopfhörer nehmen |
 | „Das hat leider nicht geklappt.“ | Die KI hat einen Fehler gemeldet, er steht darunter und danach im Chat | siehe `Fehler: …` oben |
 | „Backup: Das ist kein Backup von Tellday“ oder „… unvollständig“ | falsche oder beim Kopieren abgeschnittene Datei | andere Datei wählen oder neu kopieren; in der App hat sich nichts geändert |
 | Diktat sehr langsam | älteres Gerät, lange Aufnahme | kürzere Abschnitte diktieren |
