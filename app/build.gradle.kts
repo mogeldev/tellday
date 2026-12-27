@@ -13,8 +13,8 @@ android {
         applicationId = "app.planer"
         minSdk = 29 // MediaStore.Downloads
         targetSdk = 35
-        versionCode = 9
-        versionName = "1.8" // auch APP in Agent.kt
+        versionCode = 10
+        versionName = "1.9" // auch APP in Agent.kt
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") } // Handys + Emulator
         externalNativeBuild {
             // Sprach-Engine immer optimiert bauen, im Debug-Build wäre sie um ein Vielfaches langsamer
