@@ -7,11 +7,11 @@
 **Sag deinem Tag, was ansteht.**
 
 Planer für Android mit eingebautem KI-Assistenten.<br>
-Du tippst, diktierst oder rufst einfach an, Tellday kümmert sich um Termine, Aufgaben, Einkauf, Training und Notizen.
+Du tippst, diktierst oder rufst einfach an, Tellday kümmert sich um Termine, Aufgaben, Einkauf, Rezepte und Notizen.
 
 **[⬇️ Neueste Version herunterladen](https://github.com/mogeldev/tellday/releases/latest)** · Android 10 oder neuer
 
-<img src="docs/bilder/heute.png" width="19%" alt="Heute: Termine, Aufgaben und Training">
+<img src="docs/bilder/heute.png" width="19%" alt="Heute: Termine und Aufgaben">
 <img src="docs/bilder/chat.png" width="19%" alt="Chat mit dem KI-Assistenten">
 <img src="docs/bilder/telefon.png" width="19%" alt="Telefonat mit dem KI-Assistenten">
 <img src="docs/bilder/kalender.png" width="19%" alt="Kalender mit wiederkehrenden Terminen">
@@ -23,20 +23,19 @@ Du tippst, diktierst oder rufst einfach an, Tellday kümmert sich um Termine, Au
 
 ## Was Tellday kann
 
-- 🌅 **Heute:** Termine, Aufgaben, Training und Einkauf auf einen Blick, auch als Widget
+- 🌅 **Heute:** Termine, Aufgaben und Einkauf auf einen Blick, auch als Widget
 - 💬 **KI-Chat:** bedient die ganze App, sucht im Web und nennt die Quellen, liest Fotos, erstellt PDFs
 - 📞 **Telefonieren:** freihändig mit der KI sprechen. Sie antwortet mit einer Frauen- oder Männerstimme, auf Wunsch der von Android, sagt bei längeren Aufgaben, was sie gerade tut, und fragt vor dem Löschen nach
 - 🎙️ **Diktieren:** Spracherkennung direkt auf dem Handy, ohne Cloud
 - 🎭 **Persönlichkeit:** vom sachlichen Assistenten bis zum guten Freund oder zur Trainerin
 - 📅 **Kalender und Aufgaben:** Wiederholungen und pünktliche Erinnerungen, direkt in der Benachrichtigung abhaken oder verschieben
 - 🍲 **Rezepte:** Portionen umrechnen und die Zutaten mit einem Tipp auf die Einkaufsliste setzen, von Hand angelegt oder von der KI gesucht
-- 🥗 **Ernährung und Gewicht:** Kalorien, Eiweiß, Kohlenhydrate und Fett je Tag, Suche und Strichcode-Scanner mit [Open Food Facts](https://de.openfoodfacts.org/), Gewichtsverlauf mit Ziel
-- 🛒 **Einkaufslisten**, 🏋️ **Trainingspläne** und 📝 **Notizen:** so viele du willst
+- 🛒 **Einkaufslisten** und 📝 **Notizen:** so viele du willst
 - ↩️ **Rückgängig:** nach dem Löschen und für alles, was die KI geändert hat
 - 🌍 **Deutsch oder Englisch:** Oberfläche, KI, Diktat und Stimme wechseln zusammen
 - 💾 **Backup:** alles in eine Datei speichern und auf einem anderen Handy einlesen, oder alle Einträge auf einmal löschen
 
-Alles geht auch ohne KI von Hand.
+Alles geht auch ohne KI von Hand. Training, Ernährung und Gewicht gibt es in der eigenen App [Tellfit](https://github.com/mogeldev/tellfit).
 
 > „Müll ist alle zwei Wochen am Montag, erinnere mich am Abend vorher.“
 >

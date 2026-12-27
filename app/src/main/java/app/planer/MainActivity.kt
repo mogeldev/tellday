@@ -92,7 +92,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import org.json.JSONObject
-import java.text.NumberFormat
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -199,11 +198,11 @@ fun App() {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val drafts = rememberSaveableStateHolder() // halb Getipptes überlebt den Tabwechsel
     val tabs = listOf<Pair<String, ImageVector>>(
-        tr("Heute", "Today") to Icons.Default.Home, "Chat" to Icons.Default.Face, tr("Einkauf", "Shopping") to Icons.Default.ShoppingCart, tr("Rezepte", "Recipes") to ImageVector.vectorResource(R.drawable.ic_recipe), "Fitness" to Icons.Default.Favorite,
+        tr("Heute", "Today") to Icons.Default.Home, "Chat" to Icons.Default.Face, tr("Einkauf", "Shopping") to Icons.Default.ShoppingCart, tr("Rezepte", "Recipes") to ImageVector.vectorResource(R.drawable.ic_recipe),
         tr("Kalender", "Calendar") to Icons.Default.DateRange, tr("Notizen", "Notes") to Icons.Default.Edit,
     )
     val snackbar = remember { SnackbarHostState() }
-    val tabFont = with(LocalDensity.current) { 10.dp.toSp() } // wächst nicht mit der Schriftgröße: Sieben Namen passen sonst nicht nebeneinander
+    val tabFont = with(LocalDensity.current) { 10.dp.toSp() } // wächst nicht mit der Schriftgröße: Sechs Namen passen sonst nicht nebeneinander
     val ctx = LocalContext.current
     // Beim Diktieren und Telefonieren bleibt der Bildschirm an: Ein Diktat hörte sonst nur noch Stille
     val view = LocalView.current
@@ -226,7 +225,7 @@ fun App() {
         NavigationBar {
             tabs.forEachIndexed { i, (label, icon) ->
                 NavigationBarItem(i == tab, { tab = i }, { Icon(icon, null) }, label = { Text(label, Modifier.wrapContentWidth(unbounded = true), maxLines = 1, softWrap = false, fontSize = tabFont, letterSpacing = 0.sp) },
-                    // ohne Pille: Sieben Tabs sind schmaler als sie, sie wäre abgeschnitten
+                    // ohne Pille: Sechs Tabs sind schmaler als sie, sie wäre abgeschnitten
                     colors = NavigationBarItemDefaults.colors(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.primary, Color.Transparent))
             }
         }
@@ -237,8 +236,7 @@ fun App() {
                 1 -> drafts.SaveableStateProvider(1) { ChatTab() }
                 2 -> drafts.SaveableStateProvider(2) { ShoppingTab() }
                 3 -> drafts.SaveableStateProvider(3) { RecipesTab() }
-                4 -> FitnessTab()
-                5 -> CalendarTab()
+                4 -> CalendarTab()
                 else -> NotesTab()
             }
         }
@@ -832,7 +830,7 @@ private fun BackupDialog(onDismiss: () -> Unit) {
         },
         confirmButton = { TextButton(onDismiss) { Text(tr("Fertig", "Done")) } },
     )
-    if (wiping) Confirm(tr("Alle Einträge löschen?", "Delete all entries?"), tr("Alle Listen, Termine, Aufgaben, Pläne, Rezepte, Notizen, Ernährung, Gewicht und das Gedächtnis werden gelöscht. Chats und Einstellungen bleiben erhalten. Nur direkt danach lässt sich das rückgängig machen.", "All lists, events, tasks, plans, recipes, notes, food, weight and the memory will be deleted. Chats and settings are kept. This can only be undone right afterwards."), { wiping = false }) {
+    if (wiping) Confirm(tr("Alle Einträge löschen?", "Delete all entries?"), tr("Alle Listen, Termine, Aufgaben, Rezepte, Notizen und das Gedächtnis werden gelöscht. Chats und Einstellungen bleiben erhalten. Nur direkt danach lässt sich das rückgängig machen.", "All lists, events, tasks, recipes, notes and the memory will be deleted. Chats and settings are kept. This can only be undone right afterwards."), { wiping = false }) {
         try {
             delete(tr("Alle Einträge gelöscht", "All entries deleted")) { Store.replaceAll(JSONArray()) }
             onDismiss()
@@ -841,7 +839,7 @@ private fun BackupDialog(onDismiss: () -> Unit) {
     found?.let { b ->
         val entries = b.items.length().let { if (it == 1) tr("einem Eintrag", "one entry") else tr("$it Einträgen", "$it entries") }
         val chats = b.chats.size.let { if (it == 1) tr("einem Chat", "one chat") else tr("$it Chats", "$it chats") }
-        Confirm(tr("Backup einlesen?", "Restore backup?"), tr("Backup vom ${b.created.format(DAY)}, ${b.created.format(CLOCK)}, mit $entries und $chats. Es ersetzt alle Listen, Termine, Aufgaben, Pläne, Rezepte, Notizen, Ernährung, Gewicht und das Gedächtnis in der App. Chats kommen dazu.", "Backup from ${b.created.format(DAY)}, ${b.created.format(CLOCK)}, with $entries and $chats. It replaces all lists, events, tasks, plans, recipes, notes, food, weight and the memory in the app. Chats are added."), { found = null }, tr("Ersetzen", "Replace")) {
+        Confirm(tr("Backup einlesen?", "Restore backup?"), tr("Backup vom ${b.created.format(DAY)}, ${b.created.format(CLOCK)}, mit $entries und $chats. Es ersetzt alle Listen, Termine, Aufgaben, Rezepte, Notizen und das Gedächtnis in der App. Chats kommen dazu.", "Backup from ${b.created.format(DAY)}, ${b.created.format(CLOCK)}, with $entries and $chats. It replaces all lists, events, tasks, recipes, notes and the memory in the app. Chats are added."), { found = null }, tr("Ersetzen", "Replace")) {
             try {
                 var skipped = 0
                 delete(tr("Backup eingelesen", "Backup restored")) { skipped = Backup.restore(ctx, b) }
@@ -910,62 +908,6 @@ private fun ProviderDialog(p: Provider, onDismiss: () -> Unit) {
     }
 }
 
-// ---------- Mehrere Listen / Pläne ----------
-
-/**
- * Rahmen für Tabs mit mehreren Listen: Auswahl oben, anlegen, umbenennen, löschen. Die Auswahl bleibt über Neustarts gemerkt.
- * [groups] sind z. B. "plans", [kind] die Einträge darin, die über [key] auf ihren Plan zeigen.
- * [content] bekommt die gewählte id (null: noch keine Liste, nur ohne [emptyText]) und ihre Einträge.
- */
-@Composable
-private fun GroupTab(
-    title: String, noun: String, groups: String, kind: String, key: String, newTitle: String, emptyText: String?,
-    count: (Int) -> String, content: @Composable (Int?, List<JSONObject>) -> Unit,
-) {
-    val prefs = Agent.prefs(LocalContext.current)
-    var selected by remember { mutableIntStateOf(prefs.getInt(key, 0)) }
-    var naming by remember { mutableStateOf<JSONObject?>(null) } // ohne id: neu
-    var deleting by remember { mutableStateOf<Int?>(null) } // id: Löscht die KI die Liste inzwischen selbst, darf die Rückfrage nicht die nächste meinen
-    var menu by remember { mutableStateOf(false) }
-    val all = watch(groups)
-    val group = all.find { it.getInt("id") == selected } ?: all.firstOrNull()
-    val id = group?.getInt("id")
-    val entries = watch(kind).filter { it.optInt(key) == id }
-    val ctx = LocalContext.current
-    fun select(id: Int) { selected = id; prefs.edit().putInt(key, id).apply(); TodayWidget.update(ctx) }
-
-    Column {
-        Header(title) {
-            IconButton({ naming = JSONObject() }) { Icon(Icons.Default.Add, newTitle) }
-            if (group != null) Box {
-                IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, tr("$noun bearbeiten", "Edit $noun")) }
-                DropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem({ Text(tr("Umbenennen", "Rename")) }, { menu = false; naming = group })
-                    DropdownMenuItem({ Text(tr("$noun löschen", "Delete $noun")) }, { menu = false; deleting = id })
-                }
-            }
-            SettingsMenu()
-        }
-        if (group == null && emptyText != null) {
-            Text(emptyText, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Button({ naming = JSONObject() }, Modifier.padding(horizontal = 16.dp)) { Text(newTitle) }
-        } else {
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                all.forEach { g -> FilterChip(g == group, { select(g.getInt("id")) }, { Text(g.getString("name")) }) }
-            }
-            content(id, entries)
-        }
-    }
-    naming?.let { item ->
-        NameDialog(if (item.has("id")) tr("$noun umbenennen", "Rename $noun") else newTitle, item.optString("name"), { naming = null }) {
-            select(upsert(groups, item, JSONObject().put("name", it)).getInt("id"))
-        }
-    }
-    if (group != null && deleting == id) Confirm(tr("$noun löschen?", "Delete $noun?"), tr("„${group.getString("name")}“ wird mit ${count(entries.size)} gelöscht.", "“${group.getString("name")}” will be deleted with ${count(entries.size)}."), { deleting = null }) {
-        delete(tr("$noun gelöscht", "The $noun was deleted")) { Store.remove(groups, group.getInt("id")) }
-    }
-}
-
 @Composable
 private fun NameDialog(title: String, initial: String, onDismiss: () -> Unit, label: String = "Name", max: Int = 200, onSave: (String) -> Unit) {
     var name by remember { mutableStateOf(initial) }
@@ -976,13 +918,41 @@ private fun NameDialog(title: String, initial: String, onDismiss: () -> Unit, la
 
 // ---------- Einkauf ----------
 
+/** Mehrere Einkaufslisten: Auswahl oben, anlegen, umbenennen, löschen. Die Auswahl bleibt über Neustarts gemerkt. */
 @Composable
 private fun ShoppingTab() {
     var name by rememberSaveable { mutableStateOf("") }
     var qty by rememberSaveable { mutableStateOf("") }
     var editing by remember { mutableStateOf<JSONObject?>(null) }
-    // Ohne Liste gleich lostippen: der Store legt beim ersten Artikel eine an
-    GroupTab(tr("Einkaufslisten", "Shopping lists"), tr("Liste", "list"), "lists", "shopping", "list", tr("Neue Einkaufsliste", "New shopping list"), null, { if (it == 1) tr("einem Artikel", "one item") else tr("$it Artikeln", "$it items") }) { list, items ->
+    val prefs = Agent.prefs(LocalContext.current)
+    var selected by remember { mutableIntStateOf(prefs.getInt("list", 0)) }
+    var naming by remember { mutableStateOf<JSONObject?>(null) } // ohne id: neu
+    var deleting by remember { mutableStateOf<Int?>(null) } // id: Löscht die KI die Liste inzwischen selbst, darf die Rückfrage nicht die nächste meinen
+    var menu by remember { mutableStateOf(false) }
+    val lists = watch("lists")
+    val listItem = lists.find { it.getInt("id") == selected } ?: lists.firstOrNull()
+    val list = listItem?.getInt("id")
+    val items = watch("shopping").filter { it.optInt("list") == list }
+    val newTitle = tr("Neue Einkaufsliste", "New shopping list")
+    val ctx = LocalContext.current
+    fun select(id: Int) { selected = id; prefs.edit().putInt("list", id).apply(); TodayWidget.update(ctx) }
+
+    Column {
+        Header(tr("Einkaufslisten", "Shopping lists")) {
+            IconButton({ naming = JSONObject() }) { Icon(Icons.Default.Add, newTitle) }
+            if (listItem != null) Box {
+                IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, tr("Liste bearbeiten", "Edit list")) }
+                DropdownMenu(menu, { menu = false }) {
+                    DropdownMenuItem({ Text(tr("Umbenennen", "Rename")) }, { menu = false; naming = listItem })
+                    DropdownMenuItem({ Text(tr("Liste löschen", "Delete list")) }, { menu = false; deleting = list })
+                }
+            }
+            SettingsMenu()
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            lists.forEach { g -> FilterChip(g == listItem, { select(g.getInt("id")) }, { Text(g.getString("name")) }) }
+        }
+        // Ohne Liste gleich lostippen: der Store legt beim ersten Artikel eine an
         fun add() {
             if (name.isBlank()) return
             Store.add("shopping", JSONObject().put("list", list).put("name", name.trim()).put("qty", qty.trim().ifEmpty { null }).put("done", false))
@@ -1009,6 +979,17 @@ private fun ShoppingTab() {
                     modifier = Modifier.clickable(onClickLabel = tr("Bearbeiten", "Edit")) { editing = item },
                 )
             }
+        }
+    }
+    naming?.let { item ->
+        NameDialog(if (item.has("id")) tr("Liste umbenennen", "Rename list") else newTitle, item.optString("name"), { naming = null }) {
+            select(upsert("lists", item, JSONObject().put("name", it)).getInt("id"))
+        }
+    }
+    if (listItem != null && deleting == list) {
+        val count = if (items.size == 1) tr("einem Artikel", "one item") else tr("${items.size} Artikeln", "${items.size} items")
+        Confirm(tr("Liste löschen?", "Delete list?"), tr("„${listItem.getString("name")}“ wird mit $count gelöscht.", "“${listItem.getString("name")}” will be deleted with $count."), { deleting = null }) {
+            delete(tr("Liste gelöscht", "The list was deleted")) { Store.remove("lists", listItem.getInt("id")) }
         }
     }
     editing?.let { ItemDialog(it) { editing = null } }
@@ -1150,8 +1131,8 @@ private fun RecipeView(recipe: JSONObject, onClose: () -> Unit, onEdit: () -> Un
         }
     }
     if (choosing && lists.isNotEmpty()) ChoiceDialog(
-        // selectedGroup liest neu, JSONObject vergleicht aber nur die Identität: den Eintrag aus lists nehmen
-        tr("Auf welche Liste?", "Which list?"), "", lists, selectedGroup(ctx, "lists", "list")?.getInt("id").let { id -> lists.find { it.getInt("id") == id } } ?: lists.first(), { it.getString("name") }, { choosing = false },
+        // selectedList liest neu, JSONObject vergleicht aber nur die Identität: den Eintrag aus lists nehmen
+        tr("Auf welche Liste?", "Which list?"), "", lists, selectedList(ctx)?.getInt("id").let { id -> lists.find { it.getInt("id") == id } } ?: lists.first(), { it.getString("name") }, { choosing = false },
     ) { shopOn(it) }
 }
 
@@ -1209,74 +1190,10 @@ private fun RecipeEditor(recipe: JSONObject, onClose: () -> Unit, onSaved: (Int)
     if (discarding) Confirm(tr("Änderungen verwerfen?", "Discard changes?"), tr("Was du hier eingegeben hast, geht verloren.", "What you entered here will be lost."), { discarding = false }, tr("Verwerfen", "Discard"), onClose)
 }
 
-// ---------- Fitness ----------
-
-/** Offene Seite im Fitness-Tab: Training, Ernährung oder Gewicht. Der Heute-Tab springt gleich zur richtigen. */
-private var fitnessPage by mutableIntStateOf(0)
-
-@Composable
-private fun FitnessTab() = Column {
-    TabRow(fitnessPage, containerColor = Color.Transparent) {
-        listOf(tr("Training", "Workout"), tr("Ernährung", "Nutrition"), tr("Gewicht", "Weight")).forEachIndexed { i, title -> Tab(i == fitnessPage, { fitnessPage = i }, text = { Text(title, maxLines = 1) }) }
-    }
-    when (fitnessPage) { 0 -> WorkoutPage(); 1 -> NutritionPage(); else -> WeightPage() }
-}
-
-/** Mehrere Trainingspläne, jeder mit Montag bis Sonntag. */
-@Composable
-private fun WorkoutPage() {
-    var editing by remember { mutableStateOf<JSONObject?>(null) }
-    GroupTab(
-        tr("Trainingspläne", "Workout plans"), tr("Plan", "plan"), "plans", "fitness", "plan", tr("Neuer Trainingsplan", "New workout plan"), tr("Noch kein Trainingsplan.", "No workout plan yet."),
-        { if (it == 1) tr("einer Übung", "one exercise") else tr("$it Übungen", "$it exercises") },
-    ) { plan, exercises ->
-        LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
-            items(Store.DAYS, key = { it }) { day ->
-                DaySection(day, exercises.filter { it.getString("day") == day }, { editing = JSONObject().put("plan", plan).put("day", day) }) { editing = it }
-            }
-        }
-        // Löscht der Agent den Plan währenddessen, gehört die Übung nirgends mehr hin: Dialog schließen
-        editing?.takeIf { it.optInt("plan") == plan }?.let { FitnessDialog(it) { editing = null } }
-    }
-}
-
-@Composable
-private fun DaySection(day: String, exercises: List<JSONObject>, onAdd: () -> Unit, onEdit: (JSONObject) -> Unit) {
-    val name = dayName(day, full = true)
-    Column {
-        Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-            if (exercises.isEmpty()) Text(tr("Ruhetag", "Rest day"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            IconButton(onAdd) { Icon(Icons.Default.Add, tr("Übung am $name hinzufügen", "Add exercise on $name")) }
-        }
-        exercises.forEach { e ->
-            ListItem(
-                headlineContent = { Text(e.getString("exercise")) },
-                supportingContent = textOrNull(amounts(e)),
-                trailingContent = { DeleteButton("fitness", e.getInt("id")) },
-                modifier = Modifier.clickable(onClickLabel = tr("Bearbeiten", "Edit")) { onEdit(e) },
-            )
-        }
-    }
-}
-
 /** Ganzzahl-Feld als Text, leer wenn nicht gesetzt. */
 private fun intText(e: JSONObject, key: String) = (e.opt(key) as? Number)?.toInt()?.toString() ?: e.optString(key)
 
-/** Werte einer Übung in einer Zeile: „3 × 10 @ 60 kg“, „3 × 60 s“ oder „30 min, 5 km“. */
-internal fun amounts(e: JSONObject): String {
-    fun text(key: String) = intText(e, key).ifEmpty { null }
-    fun decimal(key: String) = e.optDouble(key).takeIf { !it.isNaN() }?.let(::decimalText)
-    val sets = text("sets")
-    val each = listOfNotNull(text("reps")?.let { if (sets == null) tr("$it Wdh.", "$it reps") else it }, text("seconds")?.let { "$it s" }, text("minutes")?.let { "$it min" }, decimal("km")?.let { "$it km" }).joinToString()
-    val amount = if (sets == null) each else if (each.isEmpty()) tr("$sets Sätze", "$sets sets") else "$sets × $each"
-    return (amount + (decimal("weight")?.let { " @ $it kg" } ?: "")).trim()
-}
-
-/** Gewicht oder Strecke: 60, 62,5, auf Englisch 62.5. Ohne Tausenderpunkt, den das Eingabefeld nicht lesen könnte. */
-private fun decimalText(v: Double): String = NumberFormat.getInstance(Language.current.locale).apply { isGroupingUsed = false }.format(v)
-
-/** 100.0 aus dem Dialog ist dasselbe wie 100 aus der Datenbank. */
+/** 4.0 aus dem Dialog ist dasselbe wie 4 aus der Datenbank. */
 private fun same(a: Any, b: Any) = if (a is Number && b is Number) a.toDouble() == b.toDouble() else a.toString() == b.toString()
 
 /** Neues Element anlegen oder bestehendes (hat id) ändern; JSONObject.NULL entfernt ein Feld. */
@@ -1289,97 +1206,6 @@ internal fun upsert(kind: String, item: JSONObject, fields: JSONObject): JSONObj
     }
     // Hat der Agent den Eintrag inzwischen gelöscht, neu anlegen statt die Eingabe zu verwerfen
     return updated ?: Store.add(kind, fields)
-}
-
-private fun amountLabel(key: String) = when (key) {
-    "sets" -> tr("Sätze", "Sets")
-    "reps" -> tr("Wdh.", "Reps")
-    "weight" -> "kg"
-    "seconds" -> tr("Sekunden", "Seconds")
-    "minutes" -> tr("Minuten", "Minutes")
-    else -> key
-}
-
-@Composable
-private fun FitnessDialog(item: JSONObject, onDismiss: () -> Unit) {
-    watch("exercises") // eigene Übungen kann auch der Agent ändern
-    val before = item.optString("exercise")
-    var exercise by remember { mutableStateOf(before.ifBlank { Store.exercises().first { it.id == 0 }.name }) }
-    var menu by remember { mutableStateOf(false) }
-    var defining by remember { mutableStateOf<Exercise?>(null) }
-    var day by remember { mutableStateOf(item.optString("day").ifBlank { Store.DAYS[0] }) }
-    val values = remember {
-        mutableStateMapOf<String, String>().apply {
-            for (k in Store.AMOUNTS) put(k, if (k == "weight" || k == "km") item.optDouble(k).takeIf { !it.isNaN() }?.let(::decimalText).orEmpty() else intText(item, k))
-            if (!item.has("id")) { put("sets", "3"); put("reps", "10") }
-        }
-    }
-    val known = Store.exercise(exercise)
-    val needs = known?.needs ?: FREE
-    // Was schon eingetragen ist, bleibt sichtbar, auch wenn die Übung es nicht (mehr) braucht
-    val shown = Store.AMOUNTS.filter { it in needs || exercise == before && item.has(it) }
-    fun value(key: String): Number? = values.getValue(key).let { t ->
-        when (key) {
-            "weight" -> number(t, min = -100_000.0) // negativ: Übungen mit Unterstützung
-            "km" -> number(t)
-            else -> t.trim().toIntOrNull()?.takeIf { it >= 0 }
-        }
-    }
-    fun ok(key: String) = values.getValue(key).isBlank() || value(key) != null
-    EditDialog(if (item.has("id")) tr("Übung bearbeiten", "Edit exercise") else tr("Übung hinzufügen", "Add exercise"), shown.all(::ok), onDismiss, {
-        val fields = JSONObject().put("plan", item.getInt("plan")).put("exercise", exercise).put("day", day)
-        for (k in Store.AMOUNTS) fields.put(k, value(k).takeIf { _ -> k in shown } ?: JSONObject.NULL)
-        upsert("fitness", item, fields)
-    }) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f, fill = false)) {
-                OutlinedButton({ menu = true }) { Text(exercise, Modifier.weight(1f, fill = false)); Icon(Icons.Default.ArrowDropDown, tr("Übung wählen", "Choose exercise")) }
-                DropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem({ Text(tr("Neue Übung", "New exercise")) }, { menu = false; defining = Exercise("", FREE) }, leadingIcon = { Icon(Icons.Default.Add, null) })
-                    HorizontalDivider()
-                    Store.exercises().forEach { DropdownMenuItem({ Text(it.name) }, { exercise = it.name; menu = false }) }
-                }
-            }
-            // Auch für freie Namen aus älteren Versionen: So wird eine eigene Übung daraus
-            if (known?.id != 0) IconButton({ defining = known ?: Exercise(exercise, FREE) }) { Icon(Icons.Default.Edit, tr("Übung anpassen", "Customise exercise")) }
-        }
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Store.DAYS.forEach { FilterChip(day == it, { day = it }, { Text(dayName(it)) }) }
-        }
-        shown.chunked(3).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { k ->
-                    OutlinedTextField(values.getValue(k), { values[k] = it }, Modifier.weight(1f), label = { Text(amountLabel(k), maxLines = 1) }, isError = !ok(k), singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = if (k == "weight" || k == "km") KeyboardType.Decimal else KeyboardType.Number))
-                }
-            }
-        }
-    }
-    defining?.let { e -> ExerciseDialog(e, { defining = null }) { exercise = it } }
-}
-
-/** Was eine Übung braucht, solange niemand etwas anderes festgelegt hat. */
-private val FREE = listOf("sets", "reps", "weight")
-
-/** Eigene Übung anlegen oder ändern: Name und welche Felder sie im Plan hat. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun ExerciseDialog(e: Exercise, onDismiss: () -> Unit, onSaved: (String) -> Unit) {
-    var name by remember { mutableStateOf(e.name) }
-    var needs by remember { mutableStateOf(e.needs) }
-    val taken = Store.exercise(name).let { it != null && (it.id == 0 || it.id != e.id) }
-    EditDialog(if (e.id == 0) tr("Neue Übung", "New exercise") else tr("Übung anpassen", "Customise exercise"), name.isNotBlank() && !taken, onDismiss, {
-        val before = if (e.id == 0) JSONObject() else JSONObject().put("id", e.id).put("name", e.name).put("needs", JSONArray(e.needs))
-        upsert("exercises", before, JSONObject().put("name", name.trim()).put("needs", JSONArray(Store.AMOUNTS.filter { it in needs })))
-        onSaved(name.trim())
-    }) {
-        OutlinedTextField(name, { name = it.take(200) }, label = { Text("Name") }, singleLine = true, isError = taken, supportingText = if (taken) ({ Text(tr("Diese Übung gibt es schon", "This exercise already exists")) }) else null)
-        Text(tr("Das trägst du bei ihr ein:", "What you enter for it:"))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Store.AMOUNTS.forEach { k -> FilterChip(k in needs, { needs = if (k in needs) needs - k else needs + k }, { Text(amountLabel(k)) }) }
-        }
-        if (e.id != 0) TextButton({ onDismiss(); delete(tr("Übung gelöscht", "Exercise deleted")) { Store.remove("exercises", e.id) } }) { Text(tr("Übung löschen", "Delete exercise")) }
-    }
 }
 
 // ---------- Heute ----------
@@ -1407,12 +1233,6 @@ private fun TodayTab(open: (Int) -> Unit) {
     }
     val lists = watch("lists")
     val shopping = watch("shopping").filter { !it.optBoolean("done") }.groupingBy { it.optInt("list") }.eachCount()
-    val exercises = watch("fitness").let { all ->
-        val plan = selectedGroup(ctx, "plans", "plan")?.getInt("id")
-        all.filter { it.optInt("plan") == plan && it.getString("day") == Store.DAYS[today.dayOfWeek.value - 1] }
-    }
-    val food = onDay(watch("food"), today)
-    val aim = watch("goals").firstOrNull()?.optDouble("kcal")?.takeIf { it > 0 }
 
     Column {
         Header(today.format(dateFormat("EEEE, d. MMMM", "EEEE, d MMMM"))) {
@@ -1438,18 +1258,6 @@ private fun TodayTab(open: (Int) -> Unit) {
                     }
                 }
                 if (showDone) items(done, key = { "t${it.getInt("id")}" }) { TaskRow(it) { task = it } }
-            }
-            if (exercises.isNotEmpty()) {
-                item { Section(tr("Training", "Workout")) }
-                item { LinkRow(if (exercises.size == 1) tr("Eine Übung", "One exercise") else tr("${exercises.size} Übungen", "${exercises.size} exercises"), exercises.joinToString { it.getString("exercise") }) { fitnessPage = 0; open(4) } }
-            }
-            if (food.isNotEmpty() || aim != null) {
-                item { Section(tr("Ernährung", "Nutrition")) }
-                item {
-                    val sum = totals(food)
-                    val kcal = sum.getValue("kcal")
-                    LinkRow(num(kcal) + if (aim == null) " kcal" else tr(" von ${num(aim)} kcal, ", " of ${num(aim)} kcal, ") + left(aim - kcal, "kcal"), macros(JSONObject(sum))) { fitnessPage = 1; open(4) }
-                }
             }
             if (shopping.isNotEmpty()) {
                 item { Section(tr("Einkauf", "Shopping")) }
@@ -1564,7 +1372,7 @@ private fun CalendarTab() {
             TextButton({ day = LocalDate.now(); month = YearMonth.now() }) { Text(tr("Heute", "Today")) }
             IconButton({ month = month.plusMonths(1) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, tr("Nächster Monat", "Next month")) }
         }
-        Row { Store.DAYS.forEach { Text(dayName(it), Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall) } }
+        Row { tr("Mo Di Mi Do Fr Sa So", "Mon Tue Wed Thu Fri Sat Sun").split(' ').forEach { Text(it, Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall) } }
         for (week in 0 until (offset + month.lengthOfMonth() + 6) / 7) Row {
             for (d in 0..6) {
                 val n = week * 7 + d - offset + 1

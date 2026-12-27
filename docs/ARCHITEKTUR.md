@@ -27,7 +27,7 @@ Technische Dokumentation für Entwickler: Aufbau des Codes, Datenfluss, Datenhal
 ## Grundsätze
 
 - **Ein Weg für alle Änderungen.** UI und KI-Agent rufen dieselben Funktionen in `Store` auf. Was in der Oberfläche geht, geht auch per Chat und umgekehrt. Validierung und Erinnerungsplanung greifen so immer.
-- **Plattform statt Bibliotheken.** Netzwerk (`HttpURLConnection`), JSON (`org.json`), Datenbank (`SQLiteDatabase`), PDF (`PdfDocument`), Alarme (`AlarmManager`), Downloads (`MediaStore`) und Audio (`AudioRecord`) sind Android-Bordmittel. Dazu kommen nur Compose/Material 3, `activity-compose` und für Spracheingabe und Stimme die nativen Engines transcribe.cpp und articulino.cpp sowie ZXing zum Lesen von Strichcodes.
+- **Plattform statt Bibliotheken.** Netzwerk (`HttpURLConnection`), JSON (`org.json`), Datenbank (`SQLiteDatabase`), PDF (`PdfDocument`), Alarme (`AlarmManager`), Downloads (`MediaStore`) und Audio (`AudioRecord`) sind Android-Bordmittel. Dazu kommen nur Compose/Material 3, `activity-compose` und für Spracheingabe und Stimme die nativen Engines transcribe.cpp und articulino.cpp.
 - **Wenig Schichten.** Kein ViewModel, kein DI, kein Repository-Interface. Zustand liegt in zwei Singletons (`Store`, `Agent`), die Compose direkt beobachtet.
 
 ---
@@ -37,7 +37,7 @@ Technische Dokumentation für Entwickler: Aufbau des Codes, Datenfluss, Datenhal
 | Datei | Verantwortung |
 |-------|---------------|
 | [`MainActivity.kt`](../app/src/main/java/app/planer/MainActivity.kt) | Activity, Theme, Navigation und alle Tabs/Dialoge (Compose) |
-| [`Store.kt`](../app/src/main/java/app/planer/Store.kt) | SQLite-Zugriff, Validierung, Änderungszähler für die UI, Übungskatalog, Rückgängig, Serien (`occurrences`, `agenda`) |
+| [`Store.kt`](../app/src/main/java/app/planer/Store.kt) | SQLite-Zugriff, Validierung, Änderungszähler für die UI, Rückgängig, Serien (`occurrences`, `agenda`) |
 | [`Agent.kt`](../app/src/main/java/app/planer/Agent.kt) | Chatverlauf, Agent-Schleife, Tool-Definitionen (`TOOLS`), Tool-Ausführung, HTTP, Websuche, Seitenabruf, Bilder, Dateien/PDF |
 | [`Language.kt`](../app/src/main/java/app/planer/Language.kt) | Sprache der App (`Language`), Texte in beiden Sprachen (`tr`), Datumsformate (`dateFormat`) |
 | [`Notify.kt`](../app/src/main/java/app/planer/Notify.kt) | `initApp()`, Benachrichtigungen, Planung der Erinnerungen, `AlarmReceiver` (Alarm, Neustart, neue Uhrzeit), `WorkService` (Vordergrunddienst) |
@@ -45,8 +45,6 @@ Technische Dokumentation für Entwickler: Aufbau des Codes, Datenfluss, Datenhal
 | [`TodayWidget.kt`](../app/src/main/java/app/planer/TodayWidget.kt) | Widget für den Startbildschirm |
 | [`Markdown.kt`](../app/src/main/java/app/planer/Markdown.kt) | Markdown → `AnnotatedString` für Chat-Antworten |
 | [`Recipes.kt`](../app/src/main/java/app/planer/Recipes.kt) | Rezepte: Mengen umrechnen (`scaled`), auf die Einkaufsliste setzen (`shop`), Zutaten in Form bringen |
-| [`Nutrition.kt`](../app/src/main/java/app/planer/Nutrition.kt) | Ernährungstagebuch: Mahlzeiten, Summen, Suche in Open Food Facts (`FoodFacts`) |
-| [`NutritionScreen.kt`](../app/src/main/java/app/planer/NutritionScreen.kt) | Oberfläche für Ernährung und Gewicht samt Diagramm |
 | [`AndroidTts.kt`](../app/src/main/java/app/planer/AndroidTts.kt) | Sprachausgabe von Android als Alternative: Stimme aussuchen, Ton umrechnen |
 | [`Voice.kt`](../app/src/main/java/app/planer/Voice.kt) | Spracheingabe: Modell-Download mit SHA-256-Prüfung, Aufnahme (`AudioRecord`), Aufruf der nativen Erkennung |
 | [`Call.kt`](../app/src/main/java/app/planer/Call.kt) | Telefonat: Ablauf (`Call`), Satzende am Mikrofon (`Endpointer`), Sprachausgabe (`Tts`), Stimmen (`CallVoice`) |
@@ -113,7 +111,7 @@ CREATE TABLE IF NOT EXISTS items (
 | `list(kind)` | Alle Einträge der Liste nach `id` sortiert. Jeder Eintrag ist ein neues `JSONObject` mit `id`. |
 | `add(kind, item)` | Entfernt `null`-Felder und eine mitgegebene `id`, validiert, fügt ein, gibt den Eintrag mit neuer `id` zurück. |
 | `update(kind, id, fields)` | Führt Felder zusammen (`null` = Feld entfernen, `id` wird ignoriert), validiert das **Ergebnis**, speichert. `null`, wenn nicht gefunden. |
-| `remove(kind, id)` | Löscht. `true`, wenn etwas gelöscht wurde. Eine Einkaufsliste oder ein Trainingsplan wird in einer Transaktion samt Inhalt gelöscht. |
+| `remove(kind, id)` | Löscht. `true`, wenn etwas gelöscht wurde. Eine Einkaufsliste wird in einer Transaktion samt Inhalt gelöscht. |
 | `removeAll(kind, ids)` | Mehrere auf einmal: eine Transaktion und eine Änderungsmeldung. |
 | `record(into) { … }` | Hängt jede Änderung im Block als `Change` (JSON vorher/nachher) an `into` an. |
 | `export()` / `replaceAll(items)` | Alle Einträge für ein Backup lesen bzw. ersetzen, mit denselben IDs, in einer Transaktion. Unbrauchbare lässt `replaceAll` weg und zählt sie. „Alle Einträge löschen“ im Backup-Dialog ruft `replaceAll` mit einer leeren Liste auf. |
@@ -129,21 +127,15 @@ Gespeichert wird höchstens, was Android wieder lesen kann (600.000 Zeichen je E
 |-------|---------------|-------------|
 | lists | `name` | – |
 | shopping | `name` | `list` ist die `id` eines Eintrags aus `lists`. Fehlt sie, gilt die einzige Liste (bei keiner legt `Store` „Einkaufsliste“ an, bei mehreren kommt ein Fehler) |
-| plans | `name` | – |
-| exercises | `name`, `needs` | `needs` ist eine Liste aus `Store.AMOUNTS`, auch leer; der Name ist weder im Katalog noch bei den eigenen vergeben |
-| fitness | `exercise`, `day` | `plan` ist die `id` eines Eintrags aus `plans`, sonst wie `list` (Standardname „Mein Plan“); `day` ∈ Mo…So; `sets`, `reps`, `weight`, `seconds`, `minutes`, `km` nur als Zahl, außer `weight` nicht negativ |
 | calendar | `title`, `start` | `start` per `LocalDateTime.parse` lesbar (`yyyy-MM-ddTHH:mm[:ss]`); `remind_min` nur als Zahl; `repeat` aus `Repeat`, `until` und `skip` als Datum, mindestens ein Termin bleibt übrig |
 | tasks | `title` | `due` als Datum, `remind_at` als Datum mit Uhrzeit; `repeat` aus `Repeat` und nur mit `due` oder `remind_at` |
 | recipes | `title` | `ingredients` als Liste aus `{name, qty}` mit Namen (`normalizeRecipe` hilft vorher nach); `servings`, `minutes` nur als Zahl |
-| food | `name`, `date`, `kcal` | `meal` aus `Meal` (Vorgabe `snack`), `unit` `g` oder `ml`, Zahlen von 0 bis 100.000 |
-| weight | `date`, `weight` | 1 bis 1000 kg, eines je Tag: `add` ändert ein vorhandenes |
-| goals | eines von `kcal`, `protein`, `carbs`, `fat`, `weight` | höchstens ein Eintrag: `add` ergänzt ihn |
 | memory | `text` | höchstens 500 Zeichen |
 | notes | `title` oder `text` | `edited` (letzte Änderung) setzt `Store` bei jedem Speichern selbst |
 
-**Gruppen:** Jeder Artikel gehört zu einer Einkaufsliste, jede Übung zu einem Trainingsplan. Welche Einträge zu welcher Gruppe gehören, steht in `Store.GROUPS`.
+**Gruppen:** Jeder Artikel gehört zu einer Einkaufsliste.
 
-**Übungen:** Der Katalog steht im Code (`Store.CATALOG`, deutsch und englisch), eigene Übungen in `exercises`. `Exercise.needs` sagt, welche Werte eine Übung hat; danach richten sich Dialog und KI. Im Plan steht nur der Name: `exercise(name)` findet die Übung dazu in beiden Sprachen, und wird eine eigene umbenannt, zieht `update` die Pläne nach. Wechselt ein Eintrag die Übung, entfernt `update` Werte, die sie nicht braucht. Namen ohne Übung (ältere Einträge) bleiben erlaubt, nur die KI darf keine neuen anlegen.
+**Früher in Tellday:** Training, Ernährung und Gewicht gibt es jetzt in der eigenen App [Tellfit](https://github.com/mogeldev/tellfit). Einträge aus älteren Versionen bleiben in der Datenbank liegen, sind aber nirgends zu sehen und kommen in kein Backup. „Alle Einträge löschen“ und das Einlesen eines Backups entfernen sie.
 
 **Serien:** Ein wiederkehrender Termin ist ein einziger Eintrag. `occurrences(e, from)` berechnet seine Termine bei jedem Lesen, immer vom ersten aus, damit der 31. nach dem Februar wieder der 31. ist. `agenda(events, from, to)` löst einen Zeitraum auf; Kalender, Heute-Tab, Widget und `list_items` nutzen dieselbe Funktion. Einzeln gelöschte Tage stehen in `skip` (`skipOccurrence`).
 
@@ -155,7 +147,7 @@ Gespeichert wird höchstens, was Android wieder lesen kann (600.000 Zeichen je E
 
 ### Einstellungen
 
-SharedPreferences `settings`, Schlüssel `language` (Name aus `Language`, fehlt ohne eigene Wahl), `providers` (JSON-Array der KI-Schnittstellen: `{id, name, url, key}`), `speech_model` (Name aus `SpeechModel`), `call_voice` (Name aus `CallVoice`, zählt nur bei Persönlichkeiten ohne eigene Stimme), `call_engine` (Name aus `CallEngine`), `call_model` (eigenes Modell fürs Telefonieren wie `last_model`, fehlt: wie im Chat), `call_effort` (Name aus `Effort`, fehlt: automatisch), `persona` (Name aus `Persona`, Tonfall des Assistenten), `last_effort` (Name aus `Effort`, Vorgabe für den Denkaufwand neuer Chats), `last_model` (Vorgabe für neue Chats: `{provider, id, context}`, `context` 0 = Größe unbekannt), `list` und `plan` (zuletzt gewählte Einkaufsliste und Trainingsplan), `reminded_until` (bis wann Erinnerungen gezeigt sind, Epoch-Millis) und `reminded_zone` (die Zeitzone dazu).
+SharedPreferences `settings`, Schlüssel `language` (Name aus `Language`, fehlt ohne eigene Wahl), `providers` (JSON-Array der KI-Schnittstellen: `{id, name, url, key}`), `speech_model` (Name aus `SpeechModel`), `call_voice` (Name aus `CallVoice`, zählt nur bei Persönlichkeiten ohne eigene Stimme), `call_engine` (Name aus `CallEngine`), `call_model` (eigenes Modell fürs Telefonieren wie `last_model`, fehlt: wie im Chat), `call_effort` (Name aus `Effort`, fehlt: automatisch), `persona` (Name aus `Persona`, Tonfall des Assistenten), `last_effort` (Name aus `Effort`, Vorgabe für den Denkaufwand neuer Chats), `last_model` (Vorgabe für neue Chats: `{provider, id, context}`, `context` 0 = Größe unbekannt), `list` (zuletzt gewählte Einkaufsliste), `reminded_until` (bis wann Erinnerungen gezeigt sind, Epoch-Millis) und `reminded_zone` (die Zeitzone dazu).
 
 ---
 
@@ -178,7 +170,7 @@ Jeder Chat ist ein `Chat`-Objekt mit eigenem Verlauf, `busy` und `error`; mehrer
 
 **Rückgängig:** `runTool` zeichnet Änderungen mit `Store.record` in `Chat.changes` auf (bis zur nächsten getippten Nachricht oder zum nächsten Telefonat, nur im Arbeitsspeicher). `undoChanges` nimmt sie zurück und vermerkt das im Verlauf, damit das Modell es weiß.
 
-**Gedächtnis:** `Agent.system()` hängt alle Einträge aus `memory` an den System-Prompt. Nach `web_search`, `fetch_url`, `search_food` und dem Lesen von `food` (Produktnamen kann bei Open Food Facts jeder ändern) sperrt `runTool` das Schreiben dorthin bis zur nächsten Nutzer-Nachricht (`Chat.readWeb`).
+**Gedächtnis:** `Agent.system()` hängt alle Einträge aus `memory` an den System-Prompt. Nach `web_search` und `fetch_url` sperrt `runTool` das Schreiben dorthin bis zur nächsten Nutzer-Nachricht (`Chat.readWeb`).
 
 `runTool()` fängt **jede** Exception und gibt sie als `"Fehler: …"` an das Modell zurück. Das Modell kann sich so selbst korrigieren, und die App stürzt nicht ab.
 
@@ -193,15 +185,6 @@ Die vollständige Tool-Referenz steht in [AGENT.md](AGENT.md#tools).
 Mit `onLine` (Telefonat) bekommt der Aufrufer jede Zeile, sobald sie da ist; `Agent.request` baut daraus mit `joined` die normale Antwort.
 
 Mit `publicOnly` (Seitenabruf) prüft `requirePublic()` jede Adresse **vor** der Anfrage, auch jedes Weiterleitungsziel (höchstens 5), und es werden höchstens 2 Mio. Zeichen gelesen.
-
-### Open Food Facts
-
-`FoodFacts` nutzt zwei Adressen, beide ohne Konto: die Suche `search.openfoodfacts.org/search` und für Strichcodes `de.openfoodfacts.org/api/v2/product/<code>.json` (auf Englisch `world.`). Die ältere Suche unter `/cgi/search.pl` und `/api/v2/search` antwortet ohne Konto mit HTTP 503 (Stand Dezember 2026).
-
-- Die Suche durchsucht Marken nicht mit. Jedes Wort darf deshalb auch zu einer Marke gehören, die bis zu drei Wörter der Suche umfasst: `("gut" OR brands:"xx:gut-gunstig" OR …)`. Bekannte Marken stehen dort klein, mit `-` und ohne Umlaute, andere wie eingetragen (`brandNames`).
-- Sie sortiert nach Beliebtheit (`unique_scans_n`). Die App stellt Produkte nach vorn, deren Name kaum mehr als die Suchwörter enthält.
-- Produkte ohne Energie fallen weg, außer beim Strichcode. Fehlen kcal, rechnet `parse` sie aus Kilojoule.
-- Gesucht wird erst auf Knopfdruck, nicht bei jedem Buchstaben: So verlangt es der Dienst. Er bekommt auch eine Kennung der App.
 
 ---
 
@@ -407,14 +390,13 @@ Mit `edited` gilt nur die letzte Minute als „seit dem letzten Aufruf“: Ein T
 
 ## Oberfläche
 
-- `App()`: `Scaffold` mit `NavigationBar` (7 Tabs, Beschriftung in fester Größe, weil sie sonst auf schmalen Handys nicht nebeneinander passt). Der Inhalt bekommt `padding` + `consumeWindowInsets` + `imePadding`, damit Edge-to-Edge (targetSdk 35) und Tastatur korrekt funktionieren.
-- Jeder Tab ist eine Composable-Funktion. Dialoge (`FitnessDialog`, `EventDialog`, `ModelDialog` usw.) nutzen `AlertDialog`, Eingaben mit „Speichern“ über den gemeinsamen Rahmen `EditDialog`, eine Auswahl über `ChoiceDialog`, Rückfragen über `Confirm`.
-- **Heute:** `TodayTab` fasst Termine, Aufgaben, Training und Einkauf zusammen. `EventRow` und `EventDialog` teilt er sich mit dem Kalender.
+- `App()`: `Scaffold` mit `NavigationBar` (6 Tabs, Beschriftung in fester Größe, weil sie sonst auf schmalen Handys nicht nebeneinander passt). Der Inhalt bekommt `padding` + `consumeWindowInsets` + `imePadding`, damit Edge-to-Edge (targetSdk 35) und Tastatur korrekt funktionieren.
+- Jeder Tab ist eine Composable-Funktion. Dialoge (`TaskDialog`, `EventDialog`, `ModelDialog` usw.) nutzen `AlertDialog`, Eingaben mit „Speichern“ über den gemeinsamen Rahmen `EditDialog`, eine Auswahl über `ChoiceDialog`, Rückfragen über `Confirm`.
+- **Heute:** `TodayTab` fasst Termine, Aufgaben und Einkauf zusammen. `EventRow` und `EventDialog` teilt er sich mit dem Kalender.
 - **Rückgängig:** Löschen in der Oberfläche läuft über `delete(text) { … }`, Abhaken wiederkehrender Aufgaben über `check`; `App()` zeigt danach die Snackbar.
 - **Datum und Uhrzeit:** `DateField` und `TimeField` öffnen die Auswahl von Material 3.
-- **Mehrere Listen/Pläne:** `GroupTab` ist der gemeinsame Rahmen für Einkauf und Fitness (auswählen, anlegen, umbenennen, löschen).
+- **Mehrere Listen:** `ShoppingTab` enthält auch Auswahl, Anlegen, Umbenennen und Löschen der Einkaufslisten.
 - **Rezepte:** `RecipesTab` wechselt zwischen `RecipeList`, `RecipeView` und `RecipeEditor`. Der Editor füllt den ganzen Tab, speichert aber erst auf Knopfdruck und fragt vor dem Verwerfen.
-- **Ernährung und Gewicht:** `FitnessTab` wechselt zwischen `WorkoutPage`, `NutritionPage` und `WeightPage`. `FoodDialog` hält die genauen Werte neben dem gerundeten Text im Feld, damit mehrmaliges Ändern der Menge nichts verfälscht. `WeightChart` zeichnet auf ein `Canvas`; die Liste darunter nennt dieselben Werte für Vorleser.
 - **Notizen:** `NoteGrid` zeigt Karten im Staggered Grid, gruppiert nach `edited` (Heute, Letzte 7 Tage, Älter). `NoteEditor` füllt den ganzen Tab und speichert ohne Knopf: beim Verlassen (`onDispose`, also auch beim Tabwechsel) und bei `ON_STOP`. Lässt sich nicht speichern (Speicher voll), bleibt der Editor mit dem Text offen.
 - **Anlegen/Bearbeiten-Muster:** Der Dialog bekommt ein `JSONObject`. Ohne `id` legt er an, mit `id` bearbeitet er (Hilfsfunktion `upsert`). Geleerte optionale Felder werden als `JSONObject.NULL` übergeben und dadurch entfernt. Hat der Agent den Eintrag inzwischen gelöscht, legt `upsert` ihn neu an. Geschrieben werden nur geänderte Felder, damit nicht verloren geht, was der Agent bei offenem Dialog geändert hat.
 - **Kein Textverlust:** `configChanges` im Manifest verhindert, dass Drehen oder der Wechsel in den Dunkelmodus die Activity neu erzeugt. Ein Tipp neben einen Eingabe-Dialog schließt ihn nicht. Termin- und Aufgaben-Dialog überleben auch, dass Android die App im Hintergrund beendet (`rememberSaveable`). Ein `SaveableStateHolder` in `App()` behält halb Getipptes in Chat und Einkauf beim Tabwechsel. `singleTop` verhindert ein zweites Fenster beim Tipp auf eine Benachrichtigung.
@@ -428,9 +410,8 @@ Mit `edited` gilt nur die letzte Minute als „seit dem letzten Aufruf“: Ein T
 
 | Berechtigung | Wofür |
 |--------------|-------|
-| `INTERNET` | LLM-API, Websuche, Open Food Facts, Seitenabruf, einmaliger Download von Sprachmodell und Stimme |
+| `INTERNET` | LLM-API, Websuche, Seitenabruf, einmaliger Download von Sprachmodell und Stimme |
 | `RECORD_AUDIO` | Spracheingabe und Telefonieren (Laufzeitabfrage beim ersten Tipp auf Mikrofon oder Hörer) |
-| `CAMERA` | Strichcodes scannen (Laufzeitabfrage beim ersten Scan). Bilder verlassen den Scanner nicht |
 | `POST_NOTIFICATIONS` | Benachrichtigungen (Laufzeitabfrage ab Android 13) |
 | `RECEIVE_BOOT_COMPLETED` | Erinnerungen nach Neustart neu planen |
 | `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC` | KI-Antworten und Downloads laufen weiter, wenn die App im Hintergrund ist |
@@ -454,7 +435,7 @@ Keine Speicher- oder Foto-Berechtigung: `MediaStore.Downloads` und der Foto-Pick
 | Sprachmodell | Wird per HTTPS geladen und vor der Nutzung per SHA-256 geprüft | – |
 | Sprachaufnahmen | Bleiben im Speicher, werden nicht gespeichert und nicht gesendet | – |
 | Eingaben vom Modell | Werden validiert (`Store.validate`), URLs auf http(s) begrenzt, Dateinamen bereinigt | – |
-| Prompt-Injection | Webinhalte und Bilder gehen ungefiltert ans Modell, das alle Listen ändern kann (im Chat rückgängig zu machen). Das Gedächtnis ist nach einem Web-Tool bis zur nächsten Nutzer-Nachricht gesperrt. Hinausschicken kann es Daten per `fetch_url` nicht: erlaubt sind nur ganze Adressen aus `web_search` oder aus Nutzer-Nachrichten (`Chat.mayFetch`). Der zweite Weg nach außen ist die Suche: Der Suchtext geht an DuckDuckGo, aber ohne `!` und `\`, die an andere Seiten weiterleiten würden, beim Nachschlagen von Lebensmitteln an Open Food Facts. Andere Links (in Antworten, im Telefonat und in Rezepten, auch die Quelle eines Rezepts) zeigen ihre volle Adresse | Bestätigung vor Löschen, Tool-Freigaben pro Sitzung |
+| Prompt-Injection | Webinhalte und Bilder gehen ungefiltert ans Modell, das alle Listen ändern kann (im Chat rückgängig zu machen). Das Gedächtnis ist nach einem Web-Tool bis zur nächsten Nutzer-Nachricht gesperrt. Hinausschicken kann es Daten per `fetch_url` nicht: erlaubt sind nur ganze Adressen aus `web_search` oder aus Nutzer-Nachrichten (`Chat.mayFetch`). Der zweite Weg nach außen ist die Suche: Der Suchtext geht an DuckDuckGo, aber ohne `!` und `\`, die an andere Seiten weiterleiten würden. Andere Links (in Antworten, im Telefonat und in Rezepten, auch die Quelle eines Rezepts) zeigen ihre volle Adresse | Bestätigung vor Löschen, Tool-Freigaben pro Sitzung |
 | Datenabfluss | An den Anbieter gehen Chatverlauf, Bilder und alles, was der Agent per Tool liest | vertrauenswürdigen/lokalen Anbieter wählen |
 | Backup-Datei | Unverschlüsselt, mit Notizen und Chats, aber ohne API-Keys. Beim Einlesen werden Einträge validiert und nur Chat-Namen der Form `<Zahl>.json` angenommen | Verschlüsselung mit Passwort |
 | Android-Sicherung | Einträge können in die Cloud-Sicherung gelangen. Einstellungen samt API-Key sind ausgeschlossen (`res/xml/backup_rules.xml`, `data_extraction_rules.xml`), Chats liegen außerhalb | `android:allowBackup="false"`, wenn auch Einträge nicht gesichert werden sollen |
@@ -469,13 +450,10 @@ Keine Speicher- oder Foto-Berechtigung: `MediaStore.Downloads` und der Foto-Pick
 
 | Test | Prüft |
 |------|-------|
-| `StoreTest.crudValidationAndPersistence` | Anlegen, Ändern (id unveränderlich), Löschen, `null` entfernt Felder, Ablehnung ungültiger Termine/Wochentage/leerer Pflichtfelder/unbekannter Listen, Persistenz über Schließen/Öffnen, keine ID-Wiederverwendung |
+| `StoreTest.crudValidationAndPersistence` | Anlegen, Ändern (id unveränderlich), Löschen, `null` entfernt Felder, Ablehnung ungültiger Termine/leerer Pflichtfelder/unbekannter Listen, Persistenz über Schließen/Öffnen, keine ID-Wiederverwendung |
 | `StoreTest.oneBadEntryNeverMakesAListUnreadable` | Halbe Emojis und zu große Einträge machen keine Liste unlesbar |
 | `StoreTest.aRejectedChangeEndsTheRecording` | Nach einer Ablehnung zählt nichts vom Nutzer als Änderung der KI |
-| `StoreTest.exercisesBelongToAPlanAndGoWithIt` | Übung braucht einen gültigen Plan, Löschen eines Plans nimmt nur seine Übungen mit |
-| `ExerciseTest.*` | Katalog und eigene Übungen, Umbenennen, Löschen, passende Werte, was die KI eintragen darf |
-| `ExerciseScreenTest.theDialogAsksOnlyForWhatTheExerciseNeeds` | Oberfläche: Felder je Übung, neue Übung anlegen, anpassen und löschen |
-| `StoreTest.shoppingItemsBelongToAListAndGoWithIt` | Dasselbe für Artikel und Einkaufslisten, inklusive Verschieben |
+| `StoreTest.shoppingItemsBelongToAListAndGoWithIt` | Artikel braucht eine gültige Liste, Löschen einer Liste nimmt nur ihre Artikel mit, inklusive Verschieben |
 | `StoreTest.notesNeedTitleOrTextAndRememberLastEdit` | Leere Notiz wird abgelehnt, `edited` setzt immer die App |
 | `StoreTest.repeatingEventsFallOnTheRightDays` | Alle Wiederholungen, Monatsende, Schaltjahr, letzter Tag; jeder Tag einzeln ergibt dasselbe wie der Zeitraum |
 | `StoreTest.singleDaysOfASeriesCanBeDeleted` | `skip`, und die Serie verschwindet mit ihrem letzten Termin |
@@ -551,8 +529,6 @@ Keine Speicher- oder Foto-Berechtigung: `MediaStore.Downloads` und der Foto-Pick
 | `LanguageTest.theAssistantIsToldEverythingInEnglish`, `remindersAreEnglish` | Prompt, Tools, Fehlermeldungen, Ansagen, Widget und Erinnerungen auf Englisch |
 | `LanguageTest.thePhoneDecidesUntilTheUserChooses`, `oldChatsKeepTheirErrorsAndSourcesInBothLanguages` | Vorgabe vom Handy, gespeicherte Wahl, Chats aus der anderen Sprache |
 | `LanguageTest.englishIsSpelledOutForTheVoice`, `anythingCanBeSpokenWithoutCrashing`, `englishSentencesEndWhereTheyShould` | Vorlesen auf Englisch: Zahlen, Uhrzeiten, Daten, Satzenden, Denkpausen |
-| `NutritionTest.*` | Validierung, ein Gewicht je Tag, Summen, Umrechnen, Antworten von Open Food Facts mit ihren Macken, Tools der KI |
-| `NutritionScreenTest.foodAndWeightAreTracked` | Oberfläche: suchen, Menge ändern, zuletzt Gegessenes ohne Netz, Ziele, Gewicht |
 | `NoteEditorTest.notesAreSavedOnTabChangeAndWhenLeavingTheApp` | Oberfläche: Notizen speichern von selbst, Änderungen der KI bleiben |
 | `RecipeScreenTest.anOpenRecipeFollowsWhatTheAssistantChanges` | Oberfläche: Ein offenes Rezept und sein Editor vertragen Änderungen der KI, richtige Mengen auf der gewählten Einkaufsliste |
 | `CallTest.streamsOfPickyProvidersKeepEveryToolCall`, `StoreTest.aMovedReminderEndsThePostponedOne` | Tool-Aufrufe ohne Nummer oder mit leerer id, verlegte Erinnerungen |
@@ -563,7 +539,7 @@ Keine Speicher- oder Foto-Berechtigung: `MediaStore.Downloads` und der Foto-Pick
 
 Alle außer `MarkdownTest` laufen mit **Robolectric**, weil sie Android-Funktionen brauchen. Beim ersten Lauf lädt Robolectric einmalig die Android-Laufzeit (`android-all`) aus Maven Central.
 
-**Nicht automatisiert getestet** und nur manuell auf dem Gerät prüfbar: der Rest der Oberfläche, echte LLM-Anbieter, die Live-Suche, PDF-Ausgabe, Bildverarbeitung, der Strichcode-Scanner, ob Android Alarme pünktlich auslöst, das Widget auf dem Startbildschirm sowie Spracheingabe und Telefonat (Mikrofon, Modell-Download, native Erkennung und Stimme, Lautsprecher). Die native Bibliothek läuft nur auf Android, nicht in JVM-Tests.
+**Nicht automatisiert getestet** und nur manuell auf dem Gerät prüfbar: der Rest der Oberfläche, echte LLM-Anbieter, die Live-Suche, PDF-Ausgabe, Bildverarbeitung, ob Android Alarme pünktlich auslöst, das Widget auf dem Startbildschirm sowie Spracheingabe und Telefonat (Mikrofon, Modell-Download, native Erkennung und Stimme, Lautsprecher). Die native Bibliothek läuft nur auf Android, nicht in JVM-Tests.
 
 ---
 
@@ -600,7 +576,6 @@ Darin stehen `storeFile` (relativ zu dieser Datei), `storePassword`, `keyAlias` 
 | compileSdk / targetSdk / minSdk | 35 / 35 / 29 |
 | Compose BOM | 2024.12.01 (Material 3, material-icons-core) |
 | activity-compose | 1.9.3 |
-| ZXing Android Embedded | 4.3.0 |
 | Test: JUnit / Robolectric | 4.13.2 / 4.14.1 |
 
 Release-Build: signiert mit demselben Schlüssel wie der Debug-Build (siehe oben), damit sich beide übereinander installieren lassen. R8 lässt ungenutzten Bibliothekscode weg; die Tests prüfen nur die unverkleinerte Debug-Version, nach größeren Änderungen deshalb die Release-APK kurz von Hand ausprobieren. Der Schlüssel hat das Standardpasswort von Android. Für einen Verkauf oder den Play Store sollte ein eigener her, und zwar vor der ersten Weitergabe: Danach lässt er sich für installierte Apps nicht mehr einfach wechseln.
@@ -637,7 +612,7 @@ Bewusste Vereinfachungen. Die meisten sind im Code mit `shortcut:` markiert.
 
 1. `Store.KINDS` und `Store.REQUIRED` ergänzen (ggf. Zusatzregel in `validate`).
 2. In `TOOLS` (Agent.kt) die Felder in der Beschreibung von `add_item` nennen. Die `enum`s kommen aus `Store.KINDS`.
-3. Neuen Tab in `App()` (Liste `tabs` + `when`) und eine Composable nach dem Muster von `CalendarTab` anlegen (mit mehreren Listen: `GroupTab` nutzen und `Store.GROUPS` ergänzen).
+3. Neuen Tab in `App()` (Liste `tabs` + `when`) und eine Composable nach dem Muster von `CalendarTab` anlegen.
 4. Test in `StoreTest` ergänzen.
 
 **Neues Tool**

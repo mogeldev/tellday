@@ -7,11 +7,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
-import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
 
 /** Wiederholung eines Termins oder einer Aufgabe, im Feld "repeat" als [key]. */
@@ -34,76 +32,21 @@ enum class Repeat(private val de: String, private val en: String, val step: Long
 /** Eine Änderung an einem Eintrag; [before] und [after] sind sein JSON in der Datenbank, null: gab es nicht. */
 class Change(val kind: String, val id: Int, val before: String?, val after: String?)
 
-/** Eine wählbare Übung. [needs]: was man bei ihr einträgt, aus [Store.AMOUNTS]. [id] ist 0 bei Übungen aus dem Katalog, die eigenen stehen in "exercises". */
-class Exercise(val name: String, val needs: List<String>, val id: Int = 0)
-
 /**
  * Alle Einträge in SQLite: Tabelle items(id, kind, data), data = Felder des Eintrags als JSON.
  * UI und KI-Agent arbeiten auf denselben Funktionen.
  */
 object Store {
-    val KINDS = listOf("lists", "shopping", "plans", "exercises", "fitness", "calendar", "tasks", "notes", "recipes", "food", "weight", "goals", "memory")
-    /** So stehen die Tage in der Datenbank, in jeder Sprache. Zum Anzeigen: [dayName]. */
-    val DAYS = listOf("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")
-    /** Was man bei einer Übung eintragen kann, in der Reihenfolge der Eingabefelder. */
-    val AMOUNTS = listOf("sets", "reps", "weight", "seconds", "minutes", "km")
-
-    private class Preset(val de: String, val en: String, vararg val needs: String)
-    private val CATALOG = listOf(
-        Preset("Kniebeuge", "Squats", "sets", "reps", "weight"),
-        Preset("Kreuzheben", "Deadlift", "sets", "reps", "weight"),
-        Preset("Bankdrücken", "Bench press", "sets", "reps", "weight"),
-        Preset("Schulterdrücken", "Shoulder press", "sets", "reps", "weight"),
-        Preset("Klimmzüge", "Pull-ups", "sets", "reps", "weight"), // Zusatzgewicht, negativ: Unterstützung
-        Preset("Rudern (Langhantel)", "Barbell row", "sets", "reps", "weight"),
-        Preset("Liegestütze", "Push-ups", "sets", "reps"),
-        Preset("Dips", "Dips", "sets", "reps", "weight"),
-        Preset("Ausfallschritte", "Lunges", "sets", "reps", "weight"),
-        Preset("Beinpresse", "Leg press", "sets", "reps", "weight"),
-        Preset("Bizepscurls", "Biceps curls", "sets", "reps", "weight"),
-        Preset("Trizepsdrücken", "Triceps extensions", "sets", "reps", "weight"),
-        Preset("Plank", "Plank", "sets", "seconds"),
-        Preset("Crunches", "Crunches", "sets", "reps"),
-        Preset("Burpees", "Burpees", "sets", "reps"),
-        Preset("Seilspringen", "Skipping rope", "sets", "minutes"),
-        Preset("Laufen", "Running", "minutes", "km"),
-        Preset("Radfahren", "Cycling", "minutes", "km"),
-        Preset("Rudergerät", "Rowing machine", "minutes", "km"),
-        Preset("Dehnen", "Stretching", "minutes"),
-    )
-
-    private fun ownExercises() = list("exercises").map { e -> Exercise(e.getString("name"), e.getJSONArray("needs").let { a -> AMOUNTS.filter { n -> (0 until a.length()).any { a.opt(it) == n } } }, e.getInt("id")) }
-
-    /** Alle wählbaren Übungen: zuerst die eigenen, dann der Katalog in der Sprache der App. */
-    fun exercises(): List<Exercise> = ownExercises() + CATALOG.map { Exercise(tr(it.de, it.en), it.needs.toList()) }
-
-    /** Die Übung zu einem Namen, groß/klein egal. Im Plan steht der Name selbst, nach einem Sprachwechsel auch der aus der anderen Sprache. */
-    fun exercise(name: String): Exercise? {
-        fun same(other: String) = other.trim().equals(name.trim(), ignoreCase = true)
-        return ownExercises().find { same(it.name) } ?: CATALOG.firstNotNullOfOrNull { p -> listOf(p.de, p.en).find(::same)?.let { Exercise(it, p.needs.toList()) } }
-    }
-
+    val KINDS = listOf("lists", "shopping", "calendar", "tasks", "notes", "recipes", "memory")
     private val REQUIRED = mapOf(
         "lists" to listOf("name"),
         "shopping" to listOf("name"),
-        "plans" to listOf("name"),
-        "exercises" to listOf("name", "needs"), // eigene Übungen zusätzlich zum Katalog
-        "fitness" to listOf("exercise", "day"),
         "calendar" to listOf("title", "start"),
         "tasks" to listOf("title"),
         "notes" to emptyList(), // Titel oder Text, siehe validate
         "recipes" to listOf("title"),
-        "food" to listOf("name", "date", "kcal"), // Ernährungstagebuch, Nährwerte für die gegessene Menge
-        "weight" to listOf("date", "weight"), // Körpergewicht, eines je Tag
-        "goals" to emptyList(), // Tagesziele und Zielgewicht, höchstens ein Eintrag
         "memory" to listOf("text"), // was die KI in jedem Chat wissen soll
     )
-
-    /** Artikel gehören zu einer Einkaufsliste, Übungen zu einem Trainingsplan: [key] im Eintrag ist die id in [kind]. */
-    private class Group(val kind: String, val key: String, private val de: String, private val en: String) {
-        val defaultName get() = tr(de, en)
-    }
-    private val GROUPS = mapOf("shopping" to Group("lists", "list", "Einkaufsliste", "Shopping list"), "fitness" to Group("plans", "plan", "Mein Plan", "My plan"))
 
     private var db: SQLiteDatabase? = null
 
@@ -142,8 +85,6 @@ object Store {
     fun add(kind: String, item: JSONObject): JSONObject {
         checkKind(kind)
         item.keys().asSequence().filter { item.isNull(it) || it == "id" }.toList().forEach { item.remove(it) }
-        // Davon gibt es nur eines (am Tag): Ein zweites ersetzt das erste
-        twin(kind, item, 0)?.let { return update(kind, it.getInt("id"), item)!! }
         if (kind == "recipes") normalizeRecipe(item)
         validate(kind, item)
         complete(kind, item)
@@ -157,28 +98,18 @@ object Store {
         checkKind(kind)
         val merged = db().rawQuery("SELECT data FROM items WHERE id = ? AND kind = ?", arrayOf("$id", kind)).use { if (it.moveToFirst()) JSONObject(it.getString(0)).put("id", id) else null } ?: return null
         val remind = merged.opt("remind_at")
-        val name = merged.optString(if (kind == "exercises") "name" else "exercise")
         fields.keys().forEach { if (fields.isNull(it)) merged.remove(it) else merged.put(it, fields.get(it)) } // null entfernt das Feld; eine fremde id verwirft write
         // Die Erinnerung ist verlegt oder weg: Das „In 1 Stunde nochmal“ der alten gilt dann nicht mehr
         if (kind == "tasks" && !fields.has("snoozed") && merged.opt("remind_at") != remind) merged.remove("snoozed")
-        // Aus Kniebeugen wird Laufen: Deren Gewicht gilt dann nicht mehr
-        if (kind == "fitness" && merged.optString("exercise") != name)
-            exercise(merged.optString("exercise"))?.let { e -> AMOUNTS.filter { it !in e.needs && fields.isNull(it) }.forEach(merged::remove) }
         if (kind == "recipes") normalizeRecipe(merged)
         validate(kind, merged, fields)
-        require(!fields.has("date") || twin(kind, merged, id) == null) { tr("Für diesen Tag gibt es schon ein Gewicht", "There is already a weight for this day") }
         complete(kind, merged)
-        val renamed = if (kind == "exercises" && merged.getString("name") != name) list("fitness").filter { it.optString("exercise").trim().equals(name.trim(), ignoreCase = true) } else emptyList()
-        transaction {
-            write(kind, id, merged)
-            renamed.forEach { write("fitness", it.getInt("id"), it.put("exercise", merged.getString("name"))) } // die Pläne kennen nur den Namen
-        }
+        write(kind, id, merged)
         changed(kind)
-        if (renamed.isNotEmpty()) changed("fitness")
         return merged.put("id", id)
     }
 
-    /** Eine Einkaufsliste nimmt ihre Artikel mit, ein Trainingsplan seine Übungen. */
+    /** Eine Einkaufsliste nimmt ihre Artikel mit. */
     @Synchronized
     fun remove(kind: String, id: Int): Boolean = removeAll(kind, listOf(id))
 
@@ -191,7 +122,7 @@ object Store {
         if (found.isEmpty()) return false
         transaction {
             for (id in found) {
-                children(kind, id).forEach { (child, childId) -> delete(child, childId) }
+                children(kind, id).forEach { delete("shopping", it) }
                 delete(kind, id) // zuletzt: undo läuft rückwärts und braucht die Liste vor ihren Artikeln
             }
         }
@@ -210,28 +141,17 @@ object Store {
     @Synchronized
     fun undo(changes: List<Change>): Boolean {
         var all = true
-        // Welcher Tag schon ein Gewicht hat: einmal gelesen und mitgeführt. [twin] je Änderung dauerte bei Jahren voller Einträge zu lange
-        val days = HashMap<Int, String>()
-        if (changes.any { it.kind == "weight" }) list("weight").forEach { days[it.getInt("id")] = it.optString("date") }
-        val taken = HashSet(days.values)
         transaction {
             for (c in changes.asReversed()) {
-                val group = GROUPS[c.kind]
                 val before = c.before?.let(::JSONObject)
-                val day = before?.takeIf { c.kind == "weight" }?.optString("date")
                 val possible = raw(c.id) == c.after && when {
-                    // der Nutzer hat inzwischen selbst etwas für den Tag eingetragen
-                    day != null -> day !in taken || days[c.id] == day
                     before == null -> children(c.kind, c.id).isEmpty() // der Nutzer hat inzwischen etwas in die neue Liste getan
-                    twin(c.kind, before, c.id) != null -> false // ebenso bei den Zielen
-                    group != null -> raw(before.optInt(group.key)) != null // die Liste dazu ist inzwischen gelöscht
+                    c.kind == "shopping" -> raw(before.optInt("list")) != null // die Liste dazu ist inzwischen gelöscht
                     else -> true
                 }
                 if (!possible) { all = false; continue }
                 if (before == null) delete(c.kind, c.id)
                 else db().insertWithOnConflict("items", null, ContentValues().apply { put("id", c.id); put("kind", c.kind); put("data", c.before) }, SQLiteDatabase.CONFLICT_REPLACE)
-                days.remove(c.id)?.let(taken::remove)
-                if (day != null) { days[c.id] = day; taken.add(day) }
             }
         }
         changes.map { it.kind }.distinct().forEach(::changed)
@@ -240,7 +160,7 @@ object Store {
 
     /** Alle Einträge als [{id, kind, data}] für ein Backup. */
     @Synchronized
-    fun export(): JSONArray = db().rawQuery("SELECT id, kind, data FROM items ORDER BY id", null).use { c ->
+    fun export(): JSONArray = db().rawQuery("SELECT id, kind, data FROM items WHERE kind IN (${KINDS.joinToString { "'$it'" }}) ORDER BY id", null).use { c ->
         JSONArray(generateSequence { if (c.moveToNext()) JSONObject().put("id", c.getInt(0)).put("kind", c.getString(1)).put("data", JSONObject(c.getString(2))) else null }.toList())
     }
 
@@ -250,19 +170,19 @@ object Store {
      */
     @Synchronized
     fun replaceAll(items: JSONArray): Int {
-        val rows = (0 until items.length()).map(items::getJSONObject)
-        val single = HashSet<String>() // Tage mit Gewicht, dazu die Ziele: Eine Abfrage je Zeile dauerte bei Jahren voller Einträge zu lange
+        // Fitness, Ernährung und Gewicht aus älteren Backups gibt es hier nicht mehr: Sie sind nicht unbrauchbar, also auch nicht mitzählen
+        val rows = (0 until items.length()).map(items::getJSONObject).filter { it.optString("kind") !in listOf("plans", "exercises", "fitness", "food", "weight", "goals") }
         var kept = 0
         transaction {
             // Artikel vor ihrer Liste löschen und nach ihr anlegen: [undo] läuft rückwärts
             for (kind in KINDS.reversed()) list(kind).forEach { delete(kind, it.getInt("id")) }
+            db().delete("items", null, null) // auch Fitness, Ernährung und Gewicht aus Versionen, die das noch konnten: nirgends mehr zu sehen
             for (kind in KINDS) for (row in rows.filter { it.optString("kind") == kind }) {
                 val item = row.getJSONObject("data")
                 try {
                     require(row.getInt("id") > 0)
-                    GROUPS[kind]?.let { require(item.has(it.key)) }
+                    if (kind == "shopping") require(item.has("list"))
                     validate(kind, item, JSONObject()) // nichts Neues: Was ältere Versionen erlaubten, bleibt erlaubt
-                    if (kind == "weight" || kind == "goals") require(single.add(kind + item.optString("date")))
                 } catch (_: Exception) { continue }
                 insert(kind, item, row.getInt("id"))
                 kept++
@@ -283,16 +203,9 @@ object Store {
         }
     }
 
-    /** (Liste, id) aller Einträge, die zu einer Einkaufsliste oder einem Trainingsplan gehören. */
-    private fun children(kind: String, id: Int) =
-        GROUPS.filterValues { it.kind == kind }.flatMap { (child, g) -> list(child).filter { it.optInt(g.key) == id }.map { child to it.getInt("id") } }
-
-    /** Was es nur einmal gibt: das Gewicht eines Tages und die Ziele. Der andere Eintrag als [id], der denselben Platz belegt. */
-    private fun twin(kind: String, item: JSONObject, id: Int): JSONObject? = when (kind) {
-        "weight" -> list(kind).find { it.getInt("id") != id && it.getString("date") == item.optString("date") }
-        "goals" -> list(kind).find { it.getInt("id") != id }
-        else -> null
-    }
+    /** Was mit dem Eintrag [id] gelöscht wird: ids aus "shopping". */
+    private fun children(kind: String, id: Int): List<Int> =
+        if (kind == "lists") list("shopping").filter { it.optInt("list") == id }.map { it.getInt("id") } else emptyList()
 
     private fun raw(id: Int): String? =
         db().rawQuery("SELECT data FROM items WHERE id = ?", arrayOf("$id")).use { if (it.moveToFirst()) it.getString(0) else null }
@@ -325,18 +238,14 @@ object Store {
     private fun json(item: JSONObject): String =
         String(item.toString().toByteArray()).also { require(it.length <= 600_000) { tr("Eintrag ist zu lang", "Entry is too long") } }
 
-    private fun newGroup(g: Group) = add(g.kind, JSONObject().put("name", g.defaultName))
-
-    /** Felder, die der Store selbst setzt: letzte Änderung einer Notiz (danach sortiert die Übersicht), nächster Tag einer Aufgabe, Liste/Plan, wenn eindeutig. */
+    /** Felder, die der Store selbst setzt: letzte Änderung einer Notiz (danach sortiert die Übersicht), nächster Tag einer Aufgabe, Liste, wenn eindeutig. */
     private fun complete(kind: String, item: JSONObject) {
         if (kind == "notes") item.put("edited", LocalDateTime.now().withNano(0).toString())
         if (kind == "tasks") completeTask(item)
-        if (kind == "food" && !item.has("meal")) item.put("meal", Meal.SNACK.key)
-        val g = GROUPS[kind] ?: return
-        if (item.has(g.key)) return
-        val groups = list(g.kind)
-        require(groups.size <= 1) { tr("Feld '${g.key}' fehlt, vorhanden: $groups", "Field '${g.key}' is missing, available: $groups") }
-        item.put(g.key, (groups.firstOrNull() ?: newGroup(g)).getInt("id"))
+        if (kind != "shopping" || item.has("list")) return
+        val all = list("lists")
+        require(all.size <= 1) { tr("Feld 'list' fehlt, vorhanden: $all", "Field 'list' is missing, available: $all") }
+        item.put("list", (all.firstOrNull() ?: add("lists", JSONObject().put("name", tr("Einkaufsliste", "Shopping list")))).getInt("id"))
     }
 
     /** Eine erledigte Aufgabe mit "repeat" rückt samt Erinnerung auf ihren nächsten Tag nach heute und ist wieder offen. */
@@ -387,31 +296,10 @@ object Store {
         if (kind == "recipes" && item.has("ingredients")) require((item.get("ingredients") as? JSONArray)?.let { a -> (0 until a.length()).all { a.optJSONObject(it)?.optString("name")?.isNotBlank() == true } } == true) {
             tr("ingredients muss eine Liste aus {name, qty} sein", "ingredients must be a list of {name, qty}")
         }
-        if ((kind == "food" || kind == "weight") && (sent.has("date") || sent.length() == 0 || sent === item)) {
-            require(isDate(item.get("date"))) { tr("date muss das Format yyyy-MM-dd haben", "date must have the format yyyy-MM-dd") }
-        }
-        if (kind == "food") {
-            if (item.has("meal")) requireNotNull(Meal.of(item)) { tr("meal muss einer von ${Meal.entries.map { it.key }} sein", "meal must be one of ${Meal.entries.map { it.key }}") }
-            if (item.has("unit")) require(item.get("unit") in listOf("g", "ml")) { tr("unit muss g oder ml sein", "unit must be g or ml") }
-        }
-        if (kind == "goals") require((NUTRIENTS + "weight").any(item::has)) { tr("Mindestens eines der Felder ${NUTRIENTS + "weight"} fehlt", "At least one of the fields ${NUTRIENTS + "weight"} is missing") }
-        // Text wie "8-12" zeigt die Oberfläche sonst als 0 an
-        val numbers = listOf("remind_min") + when (kind) { "fitness" -> AMOUNTS; "recipes" -> listOf("servings", "minutes"); "food" -> NUTRIENTS + "amount"; "goals" -> NUTRIENTS + "weight"; "weight" -> listOf("weight"); else -> emptyList() }
+        // Text wie "2-3" zeigt die Oberfläche sonst als 0 an
+        val numbers = listOf("remind_min") + if (kind == "recipes") listOf("servings", "minutes") else emptyList()
         numbers.forEach { if (item.has(it) && (it == "remind_min" || sent.has(it))) require(item.opt(it) is Number && item.getLong(it) in Int.MIN_VALUE..Int.MAX_VALUE) { tr("$it muss eine Zahl sein", "$it must be a number") } }
-        // Auch aus einem Backup: Mit einem Gewicht von 0 oder einer Billion kcal ließe sich nichts mehr zeichnen
-        if (kind in listOf("food", "weight", "goals")) (NUTRIENTS + "amount" + "weight").filter(item::has).forEach {
-            val v = item.optDouble(it)
-            require(if (it == "weight") v in 1.0..1_000.0 else v in 0.0..100_000.0) { tr("$it hat keinen möglichen Wert", "$it does not have a possible value") }
-        }
-        if (kind == "exercises") {
-            require((item.get("needs") as? JSONArray)?.let { a -> (0 until a.length()).all { a.opt(it) in AMOUNTS } } == true) { tr("needs muss eine Liste aus $AMOUNTS sein", "needs must be a list of $AMOUNTS") }
-            if (sent.has("name")) exercise(item.getString("name"))?.let { require(it.id != 0 && it.id == item.optInt("id")) { tr("Die Übung '${it.name}' gibt es schon", "The exercise '${it.name}' already exists") } }
-        }
-        // Gewicht darf negativ sein: Klimmzüge mit Unterstützung
-        if (kind == "fitness") (AMOUNTS - "weight").forEach { if (sent.has(it) && item.has(it)) require(item.getDouble(it) >= 0) { tr("$it darf nicht negativ sein", "$it must not be negative") } }
-        if (kind == "fitness") require(item.getString("day") in DAYS) { tr("day muss einer von $DAYS sein", "day must be one of $DAYS") }
-        val g = GROUPS[kind] ?: return
-        if (item.has(g.key)) require(list(g.kind).any { it.get("id") == item.get(g.key) }) { tr("${g.key} muss die id eines Eintrags aus '${g.kind}' sein", "${g.key} must be the id of an entry from '${g.kind}'") }
+        if (kind == "shopping" && item.has("list")) require(list("lists").any { it.get("id") == item.get("list") }) { tr("list muss die id eines Eintrags aus 'lists' sein", "list must be the id of an entry from 'lists'") }
     }
 
     private fun requireRepeat(item: JSONObject) = requireNotNull(Repeat.of(item)) { tr("repeat muss einer von ${Repeat.entries.map { it.key }} sein", "repeat must be one of ${Repeat.entries.map { it.key }}") }
@@ -459,18 +347,12 @@ fun skipOccurrence(e: JSONObject, day: LocalDate) {
     else Store.remove("calendar", id)
 }
 
-/** Gewählter Eintrag aus "plans" bzw. "lists" ([key] "plan" bzw. "list"), sonst der erste; null: es gibt keinen. */
-fun selectedGroup(ctx: Context, kind: String, key: String): JSONObject? {
-    val selected = Agent.prefs(ctx).getInt(key, 0)
-    return Store.list(kind).let { all -> all.find { it.getInt("id") == selected } ?: all.firstOrNull() }
+/** Die gewählte Einkaufsliste, sonst die erste; null: es gibt keine. */
+fun selectedList(ctx: Context): JSONObject? {
+    val selected = Agent.prefs(ctx).getInt("list", 0)
+    return Store.list("lists").let { all -> all.find { it.getInt("id") == selected } ?: all.firstOrNull() }
 }
 
 /** Offene Aufgaben, die bis einschließlich [day] fällig sind, die ältesten zuerst. */
 fun dueTasks(tasks: List<JSONObject>, day: LocalDate): List<JSONObject> =
     tasks.filter { !it.optBoolean("done") && it.has("due") && it.getString("due") <= day.toString() }.sortedBy { it.getString("due") }
-
-/** Wochentag zu einem Eintrag aus [Store.DAYS], kurz (Mo) oder ausgeschrieben (Montag). */
-fun dayName(day: String, full: Boolean = false): String {
-    val d = DayOfWeek.of(Store.DAYS.indexOf(day) + 1)
-    return if (full) d.getDisplayName(TextStyle.FULL, Language.current.locale) else tr(day, d.name.take(3).lowercase().replaceFirstChar(Char::uppercase))
-}

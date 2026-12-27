@@ -10,7 +10,6 @@ Diese Anleitung beschreibt die App aus Nutzersicht: Einrichtung, die sieben Tabs
 - [Chat](#chat)
 - [Einkauf](#einkauf)
 - [Rezepte](#rezepte)
-- [Fitness](#fitness)
 - [Kalender](#kalender)
 - [Notizen](#notizen)
 - [Rückgängig](#rückgängig)
@@ -51,13 +50,13 @@ Die Wahl gilt sofort für alles:
 - **Diktieren und Telefonieren:** Auf Englisch erwartet Whisper Englisch, auf Deutsch versteht es beides. Parakeet erkennt die Sprache immer selbst.
 - **Stimme:** Sie spricht Englisch, auch Zahlen, Uhrzeiten und Datumsangaben. Neu laden musst du dafür nichts.
 
-Deine Einträge bleiben, wie sie sind, auch Übungen wie „Kniebeuge“ und schon geschriebene Chats. Den Namen des Widgets in der Widget-Auswahl zeigt Android in der Sprache des Handys. Diese Anleitung nennt die deutschen Bezeichnungen.
+Deine Einträge bleiben, wie sie sind, auch schon geschriebene Chats. Den Namen des Widgets in der Widget-Auswahl zeigt Android in der Sprache des Handys. Diese Anleitung nennt die deutschen Bezeichnungen.
 
 ---
 
 ## Heute
 
-Die Startseite zeigt deinen Tag: Termine, Aufgaben, das Training aus dem gewählten Plan, deine Kalorien und wie viel noch einzukaufen ist. Training, Ernährung und Einkaufslisten öffnen sich beim Antippen.
+Die Startseite zeigt deinen Tag: Termine, Aufgaben und wie viel noch einzukaufen ist. Einkaufslisten öffnen sich beim Antippen.
 
 **Aufgaben**
 
@@ -69,7 +68,7 @@ Die Startseite zeigt deinen Tag: Termine, Aufgaben, das Training aus dem gewähl
 
 **Widget**
 
-Startbildschirm lange drücken → *Widgets* → *Tellday* → auf den Startbildschirm ziehen. Es zeigt Termine, fällige Aufgaben, Training und Einkäufe von heute, wechselt um Mitternacht den Tag und öffnet beim Antippen die App. Größer gezogen zeigt es mehr Zeilen.
+Startbildschirm lange drücken → *Widgets* → *Tellday* → auf den Startbildschirm ziehen. Es zeigt Termine, fällige Aufgaben und Einkäufe von heute, wechselt um Mitternacht den Tag und öffnet beim Antippen die App. Größer gezogen zeigt es mehr Zeilen.
 
 ---
 
@@ -110,7 +109,7 @@ Unter **⚙ → Persönlichkeit** wählst du, wie die KI mit dir redet. Die Wahl
 |--------|---------|
 | Standard | sachlich und neutral (Vorgabe) |
 | Guter Freund / Gute Freundin | locker und herzlich, per Du, mit trockenem Humor und höchstens einem Emoji |
-| Trainer / Trainerin | motivierend, lobt konkret, nennt den nächsten Schritt, weist passend auf Training und offene Aufgaben hin |
+| Trainer / Trainerin | motivierend, lobt konkret, nennt den nächsten Schritt, weist passend auf offene Aufgaben hin |
 | Kurz und knapp (Mann / Frau) | so wenige Wörter wie möglich, kein Smalltalk; Links, Warnungen und Rückfragen bleiben |
 | Yani | chaotische gute Freundin: faul, ruppig und anhänglich, meckert gern und hängt „nya“ an ihre Sätze, am Telefon nur ab und zu; Aufträge erledigt sie trotzdem sofort (nur weiblich) |
 
@@ -162,7 +161,6 @@ Ein einzelner Auftrag ist auf **50 Arbeitsschritte** begrenzt (ein Schritt = ein
 **Beispiele**
 
 - „Setz Milch, 6 Eier und Haferflocken auf die Einkaufsliste.“
-- „Erstelle mir einen Ganzkörperplan für Mo, Mi und Fr mit je 4 Übungen.“
 - „Trag nächsten Dienstag um 14:30 Zahnarzt ein und erinnere mich eine Stunde vorher.“
 - „Müll ist alle zwei Wochen am Montag, erinnere mich am Abend vorher.“
 - „Erinnere mich morgen um 18 Uhr, Oma anzurufen.“
@@ -244,7 +242,7 @@ Erkennung und Stimme laufen auf dem Handy. An den KI-Anbieter geht nur der Text.
 
 ### Bilder
 
-Der Agent kann Bilder lesen, z. B. Fotos von Einkaufszetteln, Rezepten, Trainingsplänen, Flyern mit Terminen oder Notizen auf Papier.
+Der Agent kann Bilder lesen, z. B. Fotos von Einkaufszetteln, Rezepten, Flyern mit Terminen oder Notizen auf Papier.
 
 - Ein Bild pro Nachricht. Die Auswahl läuft über den Foto-Picker von Android, die App braucht keinen Zugriff auf die ganze Galerie.
 - Das Bild wird vor dem Senden auf höchstens 1024 Pixel (längste Seite) verkleinert. Sehr kleine Schrift kann dadurch unleserlich werden: Dann nur den relevanten Ausschnitt fotografieren.
@@ -255,7 +253,6 @@ Beispiele:
 
 - *[Foto eines Rezepts]* „Setz die Zutaten für 4 Personen auf die Einkaufsliste.“
 - *[Foto eines Flyers]* „Trag die Veranstaltung in den Kalender ein, Erinnerung einen Tag vorher.“
-- *[Foto eines Trainingsplans]* „Übernimm den Plan in meinen Fitnessplan.“
 - *[Foto einer handschriftlichen Notiz]* „Schreib das ab und speichere es als Notiz.“
 
 ---
@@ -283,68 +280,6 @@ Du kannst mehrere Einkaufslisten anlegen, z. B. Supermarkt und Baumarkt.
 - **Portionen:** Mit **−** und **+** rechnet die App die Mengen um, gerundet wie in der Küche. Gespeichert bleibt das Rezept, wie es war. Mengen ohne Zahl („etwas“) ändern sich nicht. Hat ein Rezept keine Portionen, fehlen die Knöpfe.
 - **Auf die Einkaufsliste:** Haken weg bei dem, was du schon hast, dann auf den Knopf tippen. Hast du mehrere Listen, fragt die App, auf welche. Steht etwas schon offen darauf, wächst nur die Menge (200 g und 300 g werden 500 g), wenn die Einheit dieselbe ist. **Rückgängig** nimmt alles zurück.
 - **Bearbeiten und löschen:** Stift und Mülleimer im geöffneten Rezept.
-
----
-
-## Fitness
-
-Oben wechselst du zwischen **Training**, **Ernährung** und **Gewicht**.
-
-### Training
-
-Du kannst mehrere Trainingspläne anlegen. Jeder Plan hat eine Woche von Montag bis Sonntag. Tage ohne Übungen zeigen „Ruhetag“.
-
-- **Neuer Plan:** **+** oben rechts, Namen eingeben.
-- **Plan wechseln:** Namen oben antippen. Die App merkt sich den gewählten Plan.
-- **Plan umbenennen oder löschen:** Menü **⋮** oben rechts. Beim Löschen gehen auch die Übungen des Plans verloren, die App fragt vorher nach.
-- Übungen aus älteren App-Versionen stehen in „Mein Plan“.
-- **Übung hinzufügen:** **+** beim gewünschten Wochentag. Im Dialog:
-  - Übung aus dem Katalog wählen (Knopf mit ▾)
-  - Wochentag antippen
-  - Werte eintragen, alle optional. Der Dialog zeigt nur, was zur Übung passt: bei Kniebeugen Sätze, Wiederholungen und kg, beim Laufen Minuten und km. Gewicht und Strecke gehen mit Komma oder Punkt (`2,5`).
-- **Bearbeiten:** Eintrag antippen. Derselbe Dialog öffnet sich mit den bisherigen Werten.
-- **Gewicht entfernen:** Feld „kg“ leeren und speichern.
-- **Löschen:** Mülleimer rechts.
-
-**Übungskatalog**
-
-| Übungen | Werte |
-|---------|-------|
-| Kniebeuge, Kreuzheben, Bankdrücken, Schulterdrücken, Klimmzüge, Rudern (Langhantel), Dips, Ausfallschritte, Beinpresse, Bizepscurls, Trizepsdrücken | Sätze, Wiederholungen, kg |
-| Liegestütze, Crunches, Burpees | Sätze, Wiederholungen |
-| Plank | Sätze, Sekunden |
-| Seilspringen | Sätze, Minuten |
-| Laufen, Radfahren, Rudergerät | Minuten, km |
-| Dehnen | Minuten |
-
-**Eigene Übungen**
-
-- **Anlegen:** im Dialog auf die Übung tippen, dann **Neue Übung**. Namen eingeben und antippen, was du bei ihr einträgst. Ohne Auswahl hat sie nur einen Namen.
-- **Ändern oder löschen:** Übung wählen und auf den Stift daneben tippen. Ein neuer Name gilt auch in deinen Plänen. Beim Löschen bleiben die Einträge in den Plänen erhalten.
-- **Per Chat oder Telefon:** „Leg die Übung Wandsitzen mit Sätzen und Sekunden an.“ Die KI trägt nur Übungen ein, die es gibt, und legt fehlende vorher an.
-- Übungen mit freiem Namen aus älteren Versionen bleiben, wie sie sind. Mit dem Stift machst du eine eigene Übung daraus.
-
-### Ernährung
-
-Ein Tagebuch mit Frühstück, Mittagessen, Abendessen und Snacks. Oben steht, was der Tag bisher gebracht hat: Kalorien, Eiweiß, Kohlenhydrate und Fett. Mit den Pfeilen wechselst du den Tag, ein Tipp auf das Datum führt zurück zu heute.
-
-- **Essen eintragen:** **+** bei der Mahlzeit. Dann
-  - **suchen:** Name oder Marke eintippen, z. B. „Skyr Milbona“, und auf die Lupe tippen. Die Produkte kommen aus [Open Food Facts](https://de.openfoodfacts.org/),
-  - **Strichcode scannen:** Symbol rechts neben der Suche. Beim ersten Mal fragt Android nach der Kamera. Erkannt wird der Code auf dem Handy,
-  - **zuletzt Gegessenes** aus der Liste nehmen, das geht auch ohne Internet, oder
-  - **von Hand eintragen.** Pflicht sind nur Name und kcal.
-- **Menge:** Sie steht anfangs auf der Portion von der Packung oder auf 100 g. Änderst du sie, rechnet die App Kalorien und Makros um. Was du selbst eingetippt hast, bleibt stehen.
-- **Tagesziele:** Die Übersicht oben antippen. Alle Felder sind freiwillig. Sind alle drei Makros ausgefüllt, steht darunter, wie viele kcal sie ergeben.
-- **Ändern:** Eintrag antippen. **Löschen:** Mülleimer.
-- **Per Chat oder Telefon:** „Ich hatte zwei Eier und ein Brötchen mit Butter“ oder ein Foto vom Teller. Gekaufte Produkte schlägt die KI nach, alles andere schätzt sie.
-
-Die Werte in Open Food Facts tragen Freiwillige ein. Vergleiche sie im Zweifel mit der Packung. An Open Food Facts gehen nur dein Suchtext oder der Strichcode, nicht dein Tagebuch.
-
-### Gewicht
-
-- **Eintragen:** **+** oben rechts, auch für einen früheren Tag. Je Tag gibt es ein Gewicht, ein zweites ersetzt das erste.
-- **Verlauf:** Das Diagramm zeigt einen Monat, drei Monate, ein Jahr oder alles. Antippen oder waagrecht wischen zeigt den Wert eines Tages. Darüber steht, was sich in den letzten 30 Tagen geändert hat.
-- **Zielgewicht:** Zeile unter dem aktuellen Gewicht antippen. Liegt das Ziel in der Nähe, steht es als gestrichelte Linie im Diagramm.
 
 ---
 
@@ -387,7 +322,7 @@ In der Liste zeigt 🔔 an, wie viele Minuten vorher erinnert wird. Sind Benachr
 
 ## Rückgängig
 
-Nach dem Löschen von Artikeln, Aufgaben, Terminen, Übungen, Notizen, Listen, Plänen oder Gedächtnis-Einträgen, nach dem Abhaken wiederkehrender Aufgaben, nach dem Einlesen eines Backups oder dem Löschen aller Einträge steht unten etwa 10 Sekunden lang **Rückgängig**. Gelöschte Chats und KI-Schnittstellen lassen sich nicht zurückholen.
+Nach dem Löschen von Artikeln, Aufgaben, Terminen, Notizen, Listen oder Gedächtnis-Einträgen, nach dem Abhaken wiederkehrender Aufgaben, nach dem Einlesen eines Backups oder dem Löschen aller Einträge steht unten etwa 10 Sekunden lang **Rückgängig**. Gelöschte Chats und KI-Schnittstellen lassen sich nicht zurückholen.
 
 ---
 

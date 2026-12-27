@@ -11,7 +11,7 @@ import android.widget.RemoteViews
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
-/** Widget für den Startbildschirm: Termine, fällige Aufgaben, Training und offene Einkäufe von heute. Antippen öffnet die App. */
+/** Widget für den Startbildschirm: Termine, fällige Aufgaben und offene Einkäufe von heute. Antippen öffnet die App. */
 class TodayWidget : AppWidgetProvider() {
     override fun onUpdate(ctx: Context, manager: AppWidgetManager, ids: IntArray) {
         initApp(ctx) // plant auch den Wecker um Mitternacht
@@ -31,7 +31,7 @@ class TodayWidget : AppWidgetProvider() {
             if (ids.isEmpty()) return
             val manager = AppWidgetManager.getInstance(ctx)
             val scale = ctx.resources.configuration.fontScale // Titel und Zeilen wachsen mit der Schriftgröße, der Rand nicht
-            val lines = lines(LocalDate.now(), selectedGroup(ctx, "plans", "plan")?.getInt("id"))
+            val lines = lines(LocalDate.now())
             for (id in ids) {
                 val options = manager.getAppWidgetOptions(id)
                 fun fit(height: String) = views(ctx, lines, ((options.getInt(height, 110) - 28 - 24 * scale) / (22 * scale)).toInt().coerceAtLeast(1))
@@ -40,12 +40,11 @@ class TodayWidget : AppWidgetProvider() {
             }
         }
 
-        fun lines(day: LocalDate, plan: Int?): List<String> {
-            val exercises = Store.list("fitness").count { it.optInt("plan") == plan && it.getString("day") == Store.DAYS[day.dayOfWeek.value - 1] }
+        fun lines(day: LocalDate): List<String> {
             val shopping = Store.list("shopping").count { !it.optBoolean("done") }
             return agenda(Store.list("calendar"), day, day).map { (t, e) -> "${t.format(DateTimeFormatter.ofPattern("HH:mm"))}  ${e.getString("title")}" } +
                 dueTasks(Store.list("tasks"), day).map { "☐  " + it.getString("title") + if (it.getString("due") < day.toString()) tr(" (überfällig)", " (overdue)") else "" } +
-                listOfNotNull(if (exercises > 0) tr("Training: ${if (exercises == 1) "eine Übung" else "$exercises Übungen"}", "Workout: ${if (exercises == 1) "one exercise" else "$exercises exercises"}") else null, if (shopping > 0) tr("Einkauf: $shopping offen", "Shopping: $shopping open") else null)
+                listOfNotNull(if (shopping > 0) tr("Einkauf: $shopping offen", "Shopping: $shopping open") else null)
         }
 
         private fun views(ctx: Context, lines: List<String>, max: Int): RemoteViews {

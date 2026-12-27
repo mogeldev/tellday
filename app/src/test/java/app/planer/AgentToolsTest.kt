@@ -388,12 +388,13 @@ class AgentToolsTest {
     @Test
     fun questionAndAnswerAreSavedOnTheirOwn() {
         newChat()
+        Store.add("notes", JSONObject().put("text", "Kniebeuge"))
         val f = File.createTempFile("chat", ".json").apply { delete() }
         val chat = Chat(f)
         val saved = CopyOnWriteArrayList<String>()
         // Bei jeder Anfrage: Stand merken und Datei löschen, denn unter Windows ersetzt AtomicFile im Test keine vorhandene
         val requests = object : ArrayList<String>() { override fun add(element: String) = f.run { saved += if (exists()) readText() else ""; delete() } }
-        use(chat, llm(requests, calls("list_exercises" to "{}"), say("Antwort")))
+        use(chat, llm(requests, calls("list_items" to """{"kind":"notes"}"""), say("Antwort")))
         await(chat.send(app, "Frage"))
         assertTrue(saved[0].contains("Frage")) // schon vor der ersten Anfrage
         assertTrue(saved[1].contains("Kniebeuge")) // jeder fertige Durchlauf
@@ -558,7 +559,7 @@ class AgentToolsTest {
     fun aModelThatNeverStopsIsCutOff() {
         val chat = newChat()
         val requests = CopyOnWriteArrayList<String>()
-        use(chat, llm(requests, *Array(50) { calls("list_exercises" to "{}") }, say("Ende")))
+        use(chat, llm(requests, *Array(50) { calls("list_items" to """{"kind":"notes"}""") }, say("Ende")))
         await(chat.send(app, "Los"))
         assertEquals(50, requests.size)
         assertEquals("Abgebrochen nach 50 Schritten", chat.error)
@@ -907,7 +908,7 @@ class AgentToolsTest {
     @Test
     fun everyFieldAnEntryCanHaveIsNamedInTheTools() {
         // Strenge Anbieter lassen nur durch, was hier steht
-        val all = setOf("name", "list", "qty", "done", "plan", "exercise", "day", "sets", "reps", "weight", "seconds", "km", "needs", "title", "text", "note", "start", "remind_min", "repeat", "until", "skip", "due", "remind_at", "servings", "minutes", "ingredients", "steps", "source", "date", "meal", "amount", "unit", "kcal", "protein", "carbs", "fat")
+        val all = setOf("name", "list", "qty", "done", "title", "text", "note", "start", "remind_min", "repeat", "until", "skip", "due", "remind_at", "servings", "minutes", "ingredients", "steps", "source")
         for ((tool, key) in listOf("add_item" to "item", "update_item" to "fields")) {
             val f = (0 until TOOLS.length()).map { TOOLS.getJSONObject(it).getJSONObject("function") }.first { it.getString("name") == tool }
             val p = f.getJSONObject("parameters").getJSONObject("properties")

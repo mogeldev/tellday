@@ -32,8 +32,6 @@ class StoreTest {
 
         // Ungültige Eingaben (z. B. vom LLM) werden abgelehnt und ändern nichts
         assertThrows(IllegalArgumentException::class.java) { Store.add("calendar", JSONObject().put("title", "x").put("start", "morgen")) }
-        assertThrows(IllegalArgumentException::class.java) { Store.add("fitness", JSONObject().put("exercise", "Plank").put("day", "Montag")) }
-        assertThrows(IllegalArgumentException::class.java) { Store.add("fitness", JSONObject().put("exercise", "Plank").put("day", "Mo").put("reps", "8-12")) }
         assertThrows(IllegalArgumentException::class.java) { Store.update("shopping", milk.getInt("id"), JSONObject().put("name", "")) }
         assertThrows(IllegalArgumentException::class.java) { Store.list("bogus") }
         assertEquals("Milch", Store.list("shopping")[0].getString("name"))
@@ -74,34 +72,18 @@ class StoreTest {
         assertEquals(0, agent.size)
     }
 
-    private fun exercise(plan: Int? = null) = JSONObject().put("exercise", "Plank").put("day", "Mo").put("plan", plan)
-
-    @Test
-    fun exercisesBelongToAPlanAndGoWithIt() {
-        val first = Store.add("fitness", exercise()).getInt("plan") // ohne Plan: legt den ersten an
-        assertEquals("Mein Plan", Store.list("plans").single().getString("name"))
-        assertEquals(first, Store.add("fitness", exercise()).getInt("plan"))
-        val second = Store.add("plans", JSONObject().put("name", "Beine")).getInt("id")
-        assertThrows(IllegalArgumentException::class.java) { Store.add("fitness", exercise()) } // mehrdeutig
-        assertThrows(IllegalArgumentException::class.java) { Store.add("fitness", exercise(999)) }
-        val kept = Store.add("fitness", exercise(second)).getInt("id")
-        assertTrue(Store.remove("plans", first))
-        assertEquals(listOf(kept), Store.list("fitness").map { it.getInt("id") })
-    }
-
     @Test
     fun shoppingItemsBelongToAListAndGoWithIt() {
         fun item(list: Int?) = JSONObject().put("name", "Milch").put("list", list)
         val first = Store.add("shopping", item(null)).getInt("list")
         val second = Store.add("lists", JSONObject().put("name", "Baumarkt")).getInt("id")
-        val plan = Store.add("plans", JSONObject().put("name", "Beine")).getInt("id")
+        val note = Store.add("notes", JSONObject().put("text", "x")).getInt("id")
         assertThrows(IllegalArgumentException::class.java) { Store.add("shopping", item(null)) } // mehrdeutig
-        assertThrows(IllegalArgumentException::class.java) { Store.add("shopping", item(plan)) } // id eines Plans, keine Liste
+        assertThrows(IllegalArgumentException::class.java) { Store.add("shopping", item(note)) } // id einer Notiz, keine Liste
         val moved = Store.add("shopping", item(first)).getInt("id")
         Store.update("shopping", moved, JSONObject().put("list", second))
         assertTrue(Store.remove("lists", first))
         assertEquals(listOf(moved), Store.list("shopping").map { it.getInt("id") })
-        assertEquals(1, Store.list("plans").size)
     }
 
     @Test
@@ -216,8 +198,8 @@ class StoreTest {
         fun all() = Store.export().toString()
         val list = Store.add("lists", JSONObject().put("name", "Markt")).getInt("id")
         Store.add("shopping", JSONObject().put("name", "Milch").put("list", list))
-        // Von einer älteren Version: Wiederholungen als Text, eine Aufgabe mit wirkungslosem repeat
-        SQLiteDatabase.openDatabase(f.path, null, 0).use { it.execSQL("""INSERT INTO items (kind, data) VALUES ('plans', '{"name":"A"}'), ('fitness', '{"exercise":"Dips","day":"Di","reps":"8-12","plan":3}'), ('tasks', '{"title":"alt","repeat":"manchmal"}')""") }
+        // Von einer älteren Version: eine Aufgabe mit wirkungslosem repeat
+        SQLiteDatabase.openDatabase(f.path, null, 0).use { it.execSQL("""INSERT INTO items (kind, data) VALUES ('tasks', '{"title":"alt","repeat":"manchmal"}')""") }
         val backup = all()
 
         Store.remove("lists", list)
@@ -230,10 +212,15 @@ class StoreTest {
         assertTrue(Store.undo(changes))
         assertEquals(before, all())
 
+        // Fitness, Ernährung und Gewicht konnte Tellday früher: Davon kommt nichts mehr ins Backup, und „Alle Einträge löschen“ nimmt es mit
+        SQLiteDatabase.openDatabase(f.path, null, 0).use { it.execSQL("""INSERT INTO items (kind, data) VALUES ('weight', '{"date":"2026-01-01","weight":80}')""") }
+        assertEquals(before, all())
+
         // „Alle Einträge löschen“ ist ein leeres Backup
         val wiped = mutableListOf<Change>()
         Store.record(wiped) { Store.replaceAll(JSONArray()) }
         assertEquals("[]", all())
+        SQLiteDatabase.openDatabase(f.path, null, 0).use { db -> db.rawQuery("SELECT id FROM items", null).use { assertEquals(0, it.count) } }
         assertTrue(Store.undo(wiped))
         assertEquals(before, all())
 
@@ -243,6 +230,8 @@ class StoreTest {
         assertEquals(listOf("gut"), Store.list("notes").map { it.getString("text") })
         assertThrows(Exception::class.java) { Store.replaceAll(JSONArray("""[{"id":9,"kind":"notes","data":{"text":"a"}},{"id":9,"kind":"notes","data":{"text":"b"}}]""")) }
         assertEquals(listOf("gut"), Store.list("notes").map { it.getString("text") }) // ganz oder gar nicht
+        // Was es nur noch in Tellfit gibt, ist nicht unbrauchbar: keine Warnung vor einem kaputten Backup
+        assertEquals(0, Store.replaceAll(JSONArray("""[{"id":1,"kind":"plans","data":{"name":"A"}},{"id":2,"kind":"weight","data":{"date":"2026-01-01","weight":80}},{"id":3,"kind":"notes","data":{"text":"gut"}}]""")))
         // Alte Einträge lassen sich weiter abhaken
         Store.replaceAll(JSONArray(backup))
         assertTrue(Store.update("tasks", Store.list("tasks").single().getInt("id"), JSONObject().put("done", true))!!.getBoolean("done"))
@@ -269,7 +258,6 @@ class StoreTest {
         Store.record(steps) { Store.update("shopping", milk, JSONObject().put("qty", "2 l").put("done", true)) }
         val new = Store.record(steps) { Store.add("lists", JSONObject().put("name", "Neu")) }.getInt("id")
         Store.record(steps) { Store.add("shopping", JSONObject().put("name", "Kerze").put("list", new)) }
-        Store.record(steps) { Store.add("fitness", exercise()) } // legt nebenbei "Mein Plan" an
         assertTrue(Store.undo(steps))
         assertEquals(before, all())
 
@@ -309,7 +297,7 @@ class StoreTest {
     @Test
     fun widgetShowsTheDay() {
         val monday = LocalDate.of(2026, 12, 21)
-        assertEquals(emptyList<String>(), TodayWidget.lines(monday, null))
+        assertEquals(emptyList<String>(), TodayWidget.lines(monday))
         Store.add("calendar", event("2026-12-21T18:00").put("title", "Kino"))
         Store.add("calendar", event("2026-12-07T09:05", "biweekly").put("title", "Müll"))
         Store.add("calendar", event("2026-12-22T09:00"))
@@ -318,14 +306,13 @@ class StoreTest {
         Store.add("tasks", JSONObject().put("title", "Fertig").put("due", "2026-12-20").put("done", true))
         Store.add("tasks", JSONObject().put("title", "Später").put("due", "2026-12-22"))
         Store.add("tasks", JSONObject().put("title", "Irgendwann"))
-        val plan = Store.add("fitness", exercise()).getInt("plan")
         Store.add("shopping", JSONObject().put("name", "Milch"))
-        assertEquals(listOf("09:05  Müll", "18:00  Kino", "☐  Steuer (überfällig)", "☐  Miete", "Training: eine Übung", "Einkauf: 1 offen"), TodayWidget.lines(monday, plan))
+        assertEquals(listOf("09:05  Müll", "18:00  Kino", "☐  Steuer (überfällig)", "☐  Miete", "Einkauf: 1 offen"), TodayWidget.lines(monday))
     }
 
     @Test
     fun toolDefinitionsAreValidJson() {
-        assertEquals(10, TOOLS.length())
+        assertEquals(8, TOOLS.length())
         for (i in 0 until TOOLS.length()) {
             val p = TOOLS.getJSONObject(i).getJSONObject("function").getJSONObject("parameters").getJSONObject("properties")
             // Ohne properties zeigt OpenAI dem Modell das Objekt nicht, bei leeren lassen andere Anbieter kein einziges Feld durch
