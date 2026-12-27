@@ -129,13 +129,14 @@ class LanguageTest {
         Patience.SIGNS.forEach { assertEnglish(it); assertEquals(it, speakable(it)) }
 
         (Repeat.entries.map { it.title } + Effort.entries.map { it.title } + CallVoice.entries.flatMap { listOf(it.title, it.note) } + CallEngine.entries.flatMap { listOf(it.title, it.note) } + SpeechModel.entries.map { it.note } +
-            SpeechModel.entries.mapNotNull { it.problem(Phone(1, 1, 1, true), true) } + Call.State.entries.map { it.title } + Store.EXERCISES).forEach(::assertEnglish)
+            SpeechModel.entries.mapNotNull { it.problem(Phone(1, 1, 1, true), true) } + Call.State.entries.map { it.title } + Store.exercises().map { it.name }).forEach(::assertEnglish)
 
         // Fehlermeldungen gehen an die KI und stehen rot im Chat
         val chat = Chat(File.createTempFile("chat", ".json").apply { delete() })
         for ((tool, args) in listOf(
             "add_item" to """{"kind":"calendar","item":{"title":"x","start":"tomorrow"}}""", "add_item" to """{"kind":"calendar","item":{"title":"x"}}""", "add_item" to """{"kind":"tasks"}""",
-            "add_item" to """{"kind":"tasks","items":[{"title":"x","repeat":"daily"},{"title":"y","due":"z"}]}""", "add_item" to """{"kind":"fitness","item":{"exercise":"Plank","day":"Monday"}}""",
+            "add_item" to """{"kind":"tasks","items":[{"title":"x","repeat":"daily"},{"title":"y","due":"z"}]}""", "add_item" to """{"kind":"fitness","item":{"exercise":"Plank","day":"Monday"}}""", "add_item" to """{"kind":"fitness","item":{"exercise":"Plank","day":"Mo","reps":5}}""", "add_item" to """{"kind":"fitness","item":{"exercise":"Hip thrust","day":"Mo"}}""",
+            "add_item" to """{"kind":"exercises","item":{"name":"Squats","needs":[]}}""", "add_item" to """{"kind":"exercises","item":{"name":"x","needs":5}}""", "add_item" to """{"kind":"fitness","item":{"exercise":"Plank","day":"Mo","sets":-1}}""",
             "add_item" to """{"kind":"tasks","item":{"title":"x","remind_min":5}}""", "add_item" to """{"kind":"recipes","item":{"title":"x","ingredients":5}}""", "update_item" to """{"kind":"notes","id":99,"fields":{"text":"x"}}""", "delete_item" to """{"kind":"notes","id":99}""",
             "list_items" to """{"kind":"bogus"}""", "fetch_url" to """{"url":"https://x.example"}""", "bogus" to "{}",
         )) Agent.runTool(app, tool, args, chat).let { assertEnglish(it); assertTrue(it, failed(it) || it.startsWith("Unknown")) }
@@ -220,7 +221,7 @@ class LanguageTest {
         tap("Recipes"); tap("Pancakes"); tap("+"); tap("Add to shopping list"); tap("Edit"); tap("Cancel"); tap("All recipes"); tap("Add recipe"); tap("Cancel")
         assertEquals(listOf("flour" to "300 g", "salt" to ""), Store.list("shopping").filter { it.getString("name") != "Milk" }.map { it.getString("name") to it.optString("qty") })
         tap("Settings"); tap("Calls"); tap("Android"); tap("Done")
-        tap("Fitness"); tap("Add exercise on Monday"); tap("Choose exercise"); tap("Deadlift"); tap("Cancel")
+        tap("Fitness"); tap("Add exercise on Monday"); tap("Choose exercise"); tap("Deadlift"); tap("Choose exercise"); tap("Running"); tap("Choose exercise"); tap("New exercise"); tap("Cancel"); tap("Cancel")
         tap("Nutrition"); tap("Muesli"); tap("Dinner"); tap("Cancel"); tap("Tap to set daily goals"); tap("Cancel"); tap("Previous day"); tap("Next day")
         tap("Breakfast: add food"); tap("Muesli"); tap("100 g"); tap("Cancel"); tap("Enter by hand"); tap("Cancel"); tap("Back")
         tap("Weight"); tap("Year"); tap("Add weight"); tap("Date"); tap("Cancel"); tap("Cancel"); tap("Set target weight"); tap("Cancel")

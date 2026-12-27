@@ -209,7 +209,7 @@ Die App stellt dem Modell zehn Tools bereit. Jedes liefert einen Text zurück. B
 
 | Parameter | Typ | Pflicht | Werte |
 |-----------|-----|---------|-------|
-| `kind` | string | ja | `lists`, `shopping`, `plans`, `fitness`, `calendar`, `tasks`, `notes`, `recipes`, `food`, `weight`, `goals`, `memory` |
+| `kind` | string | ja | `lists`, `shopping`, `plans`, `exercises`, `fitness`, `calendar`, `tasks`, `notes`, `recipes`, `food`, `weight`, `goals`, `memory` |
 | `from`, `to` | string | nein | nur bei `calendar`, `food` und `weight`: Zeitraum `yyyy-MM-dd`, höchstens 366 Tage. Ohne `to` nur dieser Tag |
 | `query` | string | nein | nur Einträge, die diesen Text enthalten (Groß/klein egal) |
 
@@ -253,7 +253,13 @@ Im Telefonat löscht der erste Aufruf nichts, sondern fordert das Modell auf, de
 
 ### list_exercises
 
-Keine Parameter. Rückgabe: JSON-Array der 20 Katalog-Übungen (siehe [BEDIENUNG.md](BEDIENUNG.md#fitness)).
+Keine Parameter. Rückgabe: JSON-Array aller wählbaren Übungen, zuerst die eigenen, dann die 20 aus dem Katalog (siehe [BEDIENUNG.md](BEDIENUNG.md#fitness)). `needs` nennt die Werte, die man bei der Übung einträgt. Nur eigene haben eine `id`, für `update_item` und `delete_item` mit `kind` `exercises`:
+
+```
+[{"name":"Hip Thrust","needs":["sets","reps","weight"],"id":12},{"name":"Plank","needs":["sets","seconds"]},{"name":"Laufen","needs":["minutes","km"]}]
+```
+
+`add_item` und `update_item` lehnen bei `fitness` Übungen ab, die es nicht gibt, und Werte, die die Übung nicht braucht (`Agent.checkExercise`). Die Fehlermeldung nennt den richtigen Weg: einen Namen aus `list_exercises` nehmen oder die Übung zuerst mit `kind` `exercises` anlegen. Groß- und Kleinschreibung gleicht die App selbst an, überflüssige Nullen lässt sie weg. Ältere Einträge mit freiem Namen lassen sich weiter ändern.
 
 ### search_food
 
@@ -332,7 +338,8 @@ Alle Einträge sind JSON-Objekte. Neben den Pflichtfeldern dürfen beliebige wei
 | `lists` | `name` | – | `{"name":"Baumarkt"}` |
 | `shopping` | `name` | `list` (id aus `lists`, Pflicht bei mehreren Listen), `qty` (Text), `done` (bool) | `{"list":1,"name":"Eier","qty":"10 Stück","done":false}` |
 | `plans` | `name` | – | `{"name":"Oberkörper"}` |
-| `fitness` | `exercise`, `day` | `plan` (id aus `plans`, Pflicht bei mehreren Plänen), `sets` (int), `reps` (int), `weight` (kg, Zahl) | `{"plan":3,"exercise":"Kniebeuge","day":"Mo","sets":4,"reps":8,"weight":60}` |
+| `exercises` | `name`, `needs` (Liste aus `sets`, `reps`, `weight`, `seconds`, `minutes`, `km`, darf leer sein) | – | `{"name":"Hip Thrust","needs":["sets","reps","weight"]}` |
+| `fitness` | `exercise` (Name aus `list_exercises`), `day` | `plan` (id aus `plans`, Pflicht bei mehreren Plänen) und die Werte aus `needs` der Übung: `sets` (int), `reps` (int), `weight` (kg, Zahl), `seconds` (je Satz, int), `minutes` (int), `km` (Zahl) | `{"plan":3,"exercise":"Kniebeuge","day":"Mo","sets":4,"reps":8,"weight":60}` |
 | `calendar` | `title`, `start` | `remind_min` (Zahl, Text wird abgelehnt), `note` (Text), `repeat` (`daily`, `weekly`, `biweekly`, `monthly`, `quarterly`, `yearly`), `until` (letzter Tag, `yyyy-MM-dd`), `skip` (Liste ausfallender Tage) | `{"title":"Müll","start":"2026-12-28T07:00","repeat":"biweekly","remind_min":720}` |
 | `tasks` | `title` | `due` (`yyyy-MM-dd`), `remind_at` (`yyyy-MM-ddTHH:mm`), `repeat` (wie bei `calendar`), `note`, `done` (bool) | `{"title":"Blumen gießen","due":"2027-01-03","remind_at":"2027-01-03T18:00","repeat":"weekly"}` |
 | `notes` | `title` oder `text` | das jeweils andere; `edited` (letzte Änderung) setzt die App | `{"title":"Ideen","text":"…"}` |
@@ -359,13 +366,14 @@ Vor jedem Speichern prüft die App:
 - Alle Pflichtfelder sind vorhanden und nicht leer.
 - `calendar.start` hat das Format `yyyy-MM-ddTHH:mm` (Sekunden sind erlaubt, z. B. `2026-12-29T14:30:00`), jeweils in der lokalen Zeitzone des Geräts.
 - `fitness.day` ist genau einer von `Mo`, `Di`, `Mi`, `Do`, `Fr`, `Sa`, `So`.
-- `fitness.sets`, `fitness.reps`, `fitness.weight` und `remind_min` sind Zahlen, wenn sie gesetzt sind. Text wie `"8-12"` wird abgelehnt.
+- `sets`, `reps`, `weight`, `seconds`, `minutes` und `km` bei `fitness` sowie `remind_min` sind Zahlen, wenn sie gesetzt sind. Text wie `"8-12"` wird abgelehnt, ebenso negative Werte außer bei `weight` (Klimmzüge mit Unterstützung).
+- `exercises.name` gibt es noch nicht, weder im Katalog (deutsch und englisch) noch bei den eigenen Übungen.
 - `shopping.list` ist die `id` einer vorhandenen Einkaufsliste, `fitness.plan` die eines vorhandenen Plans.
 - `calendar`: `repeat`, `until` und `skip` sind gültig, und es bleibt mindestens ein Termin übrig.
 - `tasks.due` und `tasks.remind_at` haben das genannte Format, und mit `repeat` ist eins davon gesetzt.
 - `recipes.ingredients` ist eine Liste, in der jede Zutat einen Namen hat. Reine Namen (`["Salz"]`) und die Liste als Text bringt die App selbst in Form. `servings` und `minutes` sind Zahlen.
 - `food`, `weight` und `goals` enthalten nur mögliche Werte: Datum `yyyy-MM-dd`, Zahlen nicht negativ, Gewicht 1 bis 1000 kg.
-- `kind` ist einer der zwölf Werte aus der Tabelle oben.
+- `kind` ist einer der dreizehn Werte aus der Tabelle oben.
 
 Ungültige Einträge werden **nicht** gespeichert. Das Modell erhält z. B. `Fehler: start muss das Format yyyy-MM-ddTHH:mm haben` und kann korrigieren.
 
@@ -393,6 +401,7 @@ Ein Termin mit `remind_min` löst eine Benachrichtigung `remind_min` Minuten vor
 - „Leg einen zweiten Plan ‚Urlaub‘ nur mit Übungen ohne Geräte an.“
 - „Erhöhe bei allen Kniebeugen das Gewicht um 2,5 kg.“
 - „Verschieb das Training vom Donnerstag auf Samstag.“
+- „Leg die Übung Wandsitzen mit Sätzen und Sekunden an und trag sie mittwochs mit 3 × 45 s ein.“
 
 **Ernährung und Gewicht**
 
@@ -425,7 +434,7 @@ Ein Termin mit `remind_min` löst eine Benachrichtigung `remind_min` Minuten vor
 
 - *[Foto eines Rezepts]* „Setz die Zutaten auf die Einkaufsliste.“
 - *[Foto eines Veranstaltungsplakats]* „Trag das in den Kalender ein.“
-- *[Screenshot eines Trainingsplans]* „Übernimm den Plan, ersetze unbekannte Übungen durch ähnliche aus dem Katalog.“
+- *[Screenshot eines Trainingsplans]* „Übernimm den Plan, leg Übungen an, die es noch nicht gibt.“
 
 **Recherche und Dateien**
 

@@ -34,30 +34,60 @@ enum class Repeat(private val de: String, private val en: String, val step: Long
 /** Eine Änderung an einem Eintrag; [before] und [after] sind sein JSON in der Datenbank, null: gab es nicht. */
 class Change(val kind: String, val id: Int, val before: String?, val after: String?)
 
+/** Eine wählbare Übung. [needs]: was man bei ihr einträgt, aus [Store.AMOUNTS]. [id] ist 0 bei Übungen aus dem Katalog, die eigenen stehen in "exercises". */
+class Exercise(val name: String, val needs: List<String>, val id: Int = 0)
+
 /**
  * Alle Einträge in SQLite: Tabelle items(id, kind, data), data = Felder des Eintrags als JSON.
  * UI und KI-Agent arbeiten auf denselben Funktionen.
  */
 object Store {
-    val KINDS = listOf("lists", "shopping", "plans", "fitness", "calendar", "tasks", "notes", "recipes", "food", "weight", "goals", "memory")
+    val KINDS = listOf("lists", "shopping", "plans", "exercises", "fitness", "calendar", "tasks", "notes", "recipes", "food", "weight", "goals", "memory")
     /** So stehen die Tage in der Datenbank, in jeder Sprache. Zum Anzeigen: [dayName]. */
     val DAYS = listOf("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")
-    /** Vorschläge in der Sprache der App. Gespeichert wird der Name selbst: Vorhandene Einträge behalten ihn beim Wechsel. */
-    val EXERCISES get() = if (Language.current == Language.EN) EXERCISES_EN else EXERCISES_DE
-    private val EXERCISES_DE = listOf(
-        "Kniebeuge", "Kreuzheben", "Bankdrücken", "Schulterdrücken", "Klimmzüge", "Rudern (Langhantel)",
-        "Liegestütze", "Dips", "Ausfallschritte", "Beinpresse", "Bizepscurls", "Trizepsdrücken",
-        "Plank", "Crunches", "Burpees", "Seilspringen", "Laufen", "Radfahren", "Rudergerät", "Dehnen",
+    /** Was man bei einer Übung eintragen kann, in der Reihenfolge der Eingabefelder. */
+    val AMOUNTS = listOf("sets", "reps", "weight", "seconds", "minutes", "km")
+
+    private class Preset(val de: String, val en: String, vararg val needs: String)
+    private val CATALOG = listOf(
+        Preset("Kniebeuge", "Squats", "sets", "reps", "weight"),
+        Preset("Kreuzheben", "Deadlift", "sets", "reps", "weight"),
+        Preset("Bankdrücken", "Bench press", "sets", "reps", "weight"),
+        Preset("Schulterdrücken", "Shoulder press", "sets", "reps", "weight"),
+        Preset("Klimmzüge", "Pull-ups", "sets", "reps", "weight"), // Zusatzgewicht, negativ: Unterstützung
+        Preset("Rudern (Langhantel)", "Barbell row", "sets", "reps", "weight"),
+        Preset("Liegestütze", "Push-ups", "sets", "reps"),
+        Preset("Dips", "Dips", "sets", "reps", "weight"),
+        Preset("Ausfallschritte", "Lunges", "sets", "reps", "weight"),
+        Preset("Beinpresse", "Leg press", "sets", "reps", "weight"),
+        Preset("Bizepscurls", "Biceps curls", "sets", "reps", "weight"),
+        Preset("Trizepsdrücken", "Triceps extensions", "sets", "reps", "weight"),
+        Preset("Plank", "Plank", "sets", "seconds"),
+        Preset("Crunches", "Crunches", "sets", "reps"),
+        Preset("Burpees", "Burpees", "sets", "reps"),
+        Preset("Seilspringen", "Skipping rope", "sets", "minutes"),
+        Preset("Laufen", "Running", "minutes", "km"),
+        Preset("Radfahren", "Cycling", "minutes", "km"),
+        Preset("Rudergerät", "Rowing machine", "minutes", "km"),
+        Preset("Dehnen", "Stretching", "minutes"),
     )
-    private val EXERCISES_EN = listOf(
-        "Squats", "Deadlift", "Bench press", "Shoulder press", "Pull-ups", "Barbell row",
-        "Push-ups", "Dips", "Lunges", "Leg press", "Biceps curls", "Triceps extensions",
-        "Plank", "Crunches", "Burpees", "Skipping rope", "Running", "Cycling", "Rowing machine", "Stretching",
-    )
+
+    private fun ownExercises() = list("exercises").map { e -> Exercise(e.getString("name"), e.getJSONArray("needs").let { a -> AMOUNTS.filter { n -> (0 until a.length()).any { a.opt(it) == n } } }, e.getInt("id")) }
+
+    /** Alle wählbaren Übungen: zuerst die eigenen, dann der Katalog in der Sprache der App. */
+    fun exercises(): List<Exercise> = ownExercises() + CATALOG.map { Exercise(tr(it.de, it.en), it.needs.toList()) }
+
+    /** Die Übung zu einem Namen, groß/klein egal. Im Plan steht der Name selbst, nach einem Sprachwechsel auch der aus der anderen Sprache. */
+    fun exercise(name: String): Exercise? {
+        fun same(other: String) = other.trim().equals(name.trim(), ignoreCase = true)
+        return ownExercises().find { same(it.name) } ?: CATALOG.firstNotNullOfOrNull { p -> listOf(p.de, p.en).find(::same)?.let { Exercise(it, p.needs.toList()) } }
+    }
+
     private val REQUIRED = mapOf(
         "lists" to listOf("name"),
         "shopping" to listOf("name"),
         "plans" to listOf("name"),
+        "exercises" to listOf("name", "needs"), // eigene Übungen zusätzlich zum Katalog
         "fitness" to listOf("exercise", "day"),
         "calendar" to listOf("title", "start"),
         "tasks" to listOf("title"),
@@ -127,15 +157,24 @@ object Store {
         checkKind(kind)
         val merged = db().rawQuery("SELECT data FROM items WHERE id = ? AND kind = ?", arrayOf("$id", kind)).use { if (it.moveToFirst()) JSONObject(it.getString(0)).put("id", id) else null } ?: return null
         val remind = merged.opt("remind_at")
+        val name = merged.optString(if (kind == "exercises") "name" else "exercise")
         fields.keys().forEach { if (fields.isNull(it)) merged.remove(it) else merged.put(it, fields.get(it)) } // null entfernt das Feld; eine fremde id verwirft write
         // Die Erinnerung ist verlegt oder weg: Das „In 1 Stunde nochmal“ der alten gilt dann nicht mehr
         if (kind == "tasks" && !fields.has("snoozed") && merged.opt("remind_at") != remind) merged.remove("snoozed")
+        // Aus Kniebeugen wird Laufen: Deren Gewicht gilt dann nicht mehr
+        if (kind == "fitness" && merged.optString("exercise") != name)
+            exercise(merged.optString("exercise"))?.let { e -> AMOUNTS.filter { it !in e.needs && fields.isNull(it) }.forEach(merged::remove) }
         if (kind == "recipes") normalizeRecipe(merged)
         validate(kind, merged, fields)
         require(!fields.has("date") || twin(kind, merged, id) == null) { tr("Für diesen Tag gibt es schon ein Gewicht", "There is already a weight for this day") }
         complete(kind, merged)
-        write(kind, id, merged)
+        val renamed = if (kind == "exercises" && merged.getString("name") != name) list("fitness").filter { it.optString("exercise").trim().equals(name.trim(), ignoreCase = true) } else emptyList()
+        transaction {
+            write(kind, id, merged)
+            renamed.forEach { write("fitness", it.getInt("id"), it.put("exercise", merged.getString("name"))) } // die Pläne kennen nur den Namen
+        }
         changed(kind)
+        if (renamed.isNotEmpty()) changed("fitness")
         return merged.put("id", id)
     }
 
@@ -357,13 +396,19 @@ object Store {
         }
         if (kind == "goals") require((NUTRIENTS + "weight").any(item::has)) { tr("Mindestens eines der Felder ${NUTRIENTS + "weight"} fehlt", "At least one of the fields ${NUTRIENTS + "weight"} is missing") }
         // Text wie "8-12" zeigt die Oberfläche sonst als 0 an
-        val numbers = listOf("remind_min") + when (kind) { "fitness" -> listOf("sets", "reps", "weight"); "recipes" -> listOf("servings", "minutes"); "food" -> NUTRIENTS + "amount"; "goals" -> NUTRIENTS + "weight"; "weight" -> listOf("weight"); else -> emptyList() }
+        val numbers = listOf("remind_min") + when (kind) { "fitness" -> AMOUNTS; "recipes" -> listOf("servings", "minutes"); "food" -> NUTRIENTS + "amount"; "goals" -> NUTRIENTS + "weight"; "weight" -> listOf("weight"); else -> emptyList() }
         numbers.forEach { if (item.has(it) && (it == "remind_min" || sent.has(it))) require(item.opt(it) is Number && item.getLong(it) in Int.MIN_VALUE..Int.MAX_VALUE) { tr("$it muss eine Zahl sein", "$it must be a number") } }
         // Auch aus einem Backup: Mit einem Gewicht von 0 oder einer Billion kcal ließe sich nichts mehr zeichnen
         if (kind in listOf("food", "weight", "goals")) (NUTRIENTS + "amount" + "weight").filter(item::has).forEach {
             val v = item.optDouble(it)
             require(if (it == "weight") v in 1.0..1_000.0 else v in 0.0..100_000.0) { tr("$it hat keinen möglichen Wert", "$it does not have a possible value") }
         }
+        if (kind == "exercises") {
+            require((item.get("needs") as? JSONArray)?.let { a -> (0 until a.length()).all { a.opt(it) in AMOUNTS } } == true) { tr("needs muss eine Liste aus $AMOUNTS sein", "needs must be a list of $AMOUNTS") }
+            if (sent.has("name")) exercise(item.getString("name"))?.let { require(it.id != 0 && it.id == item.optInt("id")) { tr("Die Übung '${it.name}' gibt es schon", "The exercise '${it.name}' already exists") } }
+        }
+        // Gewicht darf negativ sein: Klimmzüge mit Unterstützung
+        if (kind == "fitness") (AMOUNTS - "weight").forEach { if (sent.has(it) && item.has(it)) require(item.getDouble(it) >= 0) { tr("$it darf nicht negativ sein", "$it must not be negative") } }
         if (kind == "fitness") require(item.getString("day") in DAYS) { tr("day muss einer von $DAYS sein", "day must be one of $DAYS") }
         val g = GROUPS[kind] ?: return
         if (item.has(g.key)) require(list(g.kind).any { it.get("id") == item.get(g.key) }) { tr("${g.key} muss die id eines Eintrags aus '${g.kind}' sein", "${g.key} must be the id of an entry from '${g.kind}'") }

@@ -130,7 +130,8 @@ Gespeichert wird höchstens, was Android wieder lesen kann (600.000 Zeichen je E
 | lists | `name` | – |
 | shopping | `name` | `list` ist die `id` eines Eintrags aus `lists`. Fehlt sie, gilt die einzige Liste (bei keiner legt `Store` „Einkaufsliste“ an, bei mehreren kommt ein Fehler) |
 | plans | `name` | – |
-| fitness | `exercise`, `day` | `plan` ist die `id` eines Eintrags aus `plans`, sonst wie `list` (Standardname „Mein Plan“); `day` ∈ Mo…So; `sets`, `reps`, `weight` nur als Zahl |
+| exercises | `name`, `needs` | `needs` ist eine Liste aus `Store.AMOUNTS`, auch leer; der Name ist weder im Katalog noch bei den eigenen vergeben |
+| fitness | `exercise`, `day` | `plan` ist die `id` eines Eintrags aus `plans`, sonst wie `list` (Standardname „Mein Plan“); `day` ∈ Mo…So; `sets`, `reps`, `weight`, `seconds`, `minutes`, `km` nur als Zahl, außer `weight` nicht negativ |
 | calendar | `title`, `start` | `start` per `LocalDateTime.parse` lesbar (`yyyy-MM-ddTHH:mm[:ss]`); `remind_min` nur als Zahl; `repeat` aus `Repeat`, `until` und `skip` als Datum, mindestens ein Termin bleibt übrig |
 | tasks | `title` | `due` als Datum, `remind_at` als Datum mit Uhrzeit; `repeat` aus `Repeat` und nur mit `due` oder `remind_at` |
 | recipes | `title` | `ingredients` als Liste aus `{name, qty}` mit Namen (`normalizeRecipe` hilft vorher nach); `servings`, `minutes` nur als Zahl |
@@ -141,6 +142,8 @@ Gespeichert wird höchstens, was Android wieder lesen kann (600.000 Zeichen je E
 | notes | `title` oder `text` | `edited` (letzte Änderung) setzt `Store` bei jedem Speichern selbst |
 
 **Gruppen:** Jeder Artikel gehört zu einer Einkaufsliste, jede Übung zu einem Trainingsplan. Welche Einträge zu welcher Gruppe gehören, steht in `Store.GROUPS`.
+
+**Übungen:** Der Katalog steht im Code (`Store.CATALOG`, deutsch und englisch), eigene Übungen in `exercises`. `Exercise.needs` sagt, welche Werte eine Übung hat; danach richten sich Dialog und KI. Im Plan steht nur der Name: `exercise(name)` findet die Übung dazu in beiden Sprachen, und wird eine eigene umbenannt, zieht `update` die Pläne nach. Wechselt ein Eintrag die Übung, entfernt `update` Werte, die sie nicht braucht. Namen ohne Übung (ältere Einträge) bleiben erlaubt, nur die KI darf keine neuen anlegen.
 
 **Serien:** Ein wiederkehrender Termin ist ein einziger Eintrag. `occurrences(e, from)` berechnet seine Termine bei jedem Lesen, immer vom ersten aus, damit der 31. nach dem Februar wieder der 31. ist. `agenda(events, from, to)` löst einen Zeitraum auf; Kalender, Heute-Tab, Widget und `list_items` nutzen dieselbe Funktion. Einzeln gelöschte Tage stehen in `skip` (`skipOccurrence`).
 
@@ -470,6 +473,8 @@ Keine Speicher- oder Foto-Berechtigung: `MediaStore.Downloads` und der Foto-Pick
 | `StoreTest.oneBadEntryNeverMakesAListUnreadable` | Halbe Emojis und zu große Einträge machen keine Liste unlesbar |
 | `StoreTest.aRejectedChangeEndsTheRecording` | Nach einer Ablehnung zählt nichts vom Nutzer als Änderung der KI |
 | `StoreTest.exercisesBelongToAPlanAndGoWithIt` | Übung braucht einen gültigen Plan, Löschen eines Plans nimmt nur seine Übungen mit |
+| `ExerciseTest.*` | Katalog und eigene Übungen, Umbenennen, Löschen, passende Werte, was die KI eintragen darf |
+| `ExerciseScreenTest.theDialogAsksOnlyForWhatTheExerciseNeeds` | Oberfläche: Felder je Übung, neue Übung anlegen, anpassen und löschen |
 | `StoreTest.shoppingItemsBelongToAListAndGoWithIt` | Dasselbe für Artikel und Einkaufslisten, inklusive Verschieben |
 | `StoreTest.notesNeedTitleOrTextAndRememberLastEdit` | Leere Notiz wird abgelehnt, `edited` setzt immer die App |
 | `StoreTest.repeatingEventsFallOnTheRightDays` | Alle Wiederholungen, Monatsende, Schaltjahr, letzter Tag; jeder Tag einzeln ergibt dasselbe wie der Zeitraum |

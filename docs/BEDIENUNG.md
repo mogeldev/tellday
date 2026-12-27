@@ -301,14 +301,28 @@ Du kannst mehrere Trainingspläne anlegen. Jeder Plan hat eine Woche von Montag 
 - **Übung hinzufügen:** **+** beim gewünschten Wochentag. Im Dialog:
   - Übung aus dem Katalog wählen (Knopf mit ▾)
   - Wochentag antippen
-  - Sätze, Wiederholungen und Gewicht in kg eintragen, alle optional. Gewicht geht mit Komma oder Punkt (`2,5`).
+  - Werte eintragen, alle optional. Der Dialog zeigt nur, was zur Übung passt: bei Kniebeugen Sätze, Wiederholungen und kg, beim Laufen Minuten und km. Gewicht und Strecke gehen mit Komma oder Punkt (`2,5`).
 - **Bearbeiten:** Eintrag antippen. Derselbe Dialog öffnet sich mit den bisherigen Werten.
 - **Gewicht entfernen:** Feld „kg“ leeren und speichern.
 - **Löschen:** Mülleimer rechts.
 
-**Übungskatalog:** Kniebeuge, Kreuzheben, Bankdrücken, Schulterdrücken, Klimmzüge, Rudern (Langhantel), Liegestütze, Dips, Ausfallschritte, Beinpresse, Bizepscurls, Trizepsdrücken, Plank, Crunches, Burpees, Seilspringen, Laufen, Radfahren, Rudergerät, Dehnen.
+**Übungskatalog**
 
-Der Agent kann auch Übungen außerhalb des Katalogs eintragen (z. B. „Hip Thrust“). Sie werden normal angezeigt. Beim Bearbeiten in der Oberfläche bleibt der Name erhalten, solange man keine andere Übung wählt.
+| Übungen | Werte |
+|---------|-------|
+| Kniebeuge, Kreuzheben, Bankdrücken, Schulterdrücken, Klimmzüge, Rudern (Langhantel), Dips, Ausfallschritte, Beinpresse, Bizepscurls, Trizepsdrücken | Sätze, Wiederholungen, kg |
+| Liegestütze, Crunches, Burpees | Sätze, Wiederholungen |
+| Plank | Sätze, Sekunden |
+| Seilspringen | Sätze, Minuten |
+| Laufen, Radfahren, Rudergerät | Minuten, km |
+| Dehnen | Minuten |
+
+**Eigene Übungen**
+
+- **Anlegen:** im Dialog auf die Übung tippen, dann **Neue Übung**. Namen eingeben und antippen, was du bei ihr einträgst. Ohne Auswahl hat sie nur einen Namen.
+- **Ändern oder löschen:** Übung wählen und auf den Stift daneben tippen. Ein neuer Name gilt auch in deinen Plänen. Beim Löschen bleiben die Einträge in den Plänen erhalten.
+- **Per Chat oder Telefon:** „Leg die Übung Wandsitzen mit Sätzen und Sekunden an.“ Die KI trägt nur Übungen ein, die es gibt, und legt fehlende vorher an.
+- Übungen mit freiem Namen aus älteren Versionen bleiben, wie sie sind. Mit dem Stift machst du eine eigene Übung daraus.
 
 ### Ernährung
 

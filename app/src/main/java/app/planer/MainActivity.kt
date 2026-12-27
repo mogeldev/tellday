@@ -1250,18 +1250,9 @@ private fun DaySection(day: String, exercises: List<JSONObject>, onAdd: () -> Un
             IconButton(onAdd) { Icon(Icons.Default.Add, tr("Übung am $name hinzufügen", "Add exercise on $name")) }
         }
         exercises.forEach { e ->
-            val sets = intText(e, "sets")
-            val reps = intText(e, "reps")
-            val amount = when {
-                sets.isNotEmpty() && reps.isNotEmpty() -> "$sets × $reps"
-                sets.isNotEmpty() -> tr("$sets Sätze", "$sets sets")
-                reps.isNotEmpty() -> tr("$reps Wdh.", "$reps reps")
-                else -> ""
-            }
-            val detail = (amount + (e.optDouble("weight").takeIf { !it.isNaN() }?.let { " @ ${kgText(it)} kg" } ?: "")).trim()
             ListItem(
                 headlineContent = { Text(e.getString("exercise")) },
-                supportingContent = textOrNull(detail),
+                supportingContent = textOrNull(amounts(e)),
                 trailingContent = { DeleteButton("fitness", e.getInt("id")) },
                 modifier = Modifier.clickable(onClickLabel = tr("Bearbeiten", "Edit")) { onEdit(e) },
             )
@@ -1272,8 +1263,18 @@ private fun DaySection(day: String, exercises: List<JSONObject>, onAdd: () -> Un
 /** Ganzzahl-Feld als Text, leer wenn nicht gesetzt. */
 private fun intText(e: JSONObject, key: String) = (e.opt(key) as? Number)?.toInt()?.toString() ?: e.optString(key)
 
-/** Gewicht: 60, 62,5, auf Englisch 62.5. Ohne Tausenderpunkt, den das Eingabefeld nicht lesen könnte. */
-private fun kgText(kg: Double): String = NumberFormat.getInstance(Language.current.locale).apply { isGroupingUsed = false }.format(kg)
+/** Werte einer Übung in einer Zeile: „3 × 10 @ 60 kg“, „3 × 60 s“ oder „30 min, 5 km“. */
+internal fun amounts(e: JSONObject): String {
+    fun text(key: String) = intText(e, key).ifEmpty { null }
+    fun decimal(key: String) = e.optDouble(key).takeIf { !it.isNaN() }?.let(::decimalText)
+    val sets = text("sets")
+    val each = listOfNotNull(text("reps")?.let { if (sets == null) tr("$it Wdh.", "$it reps") else it }, text("seconds")?.let { "$it s" }, text("minutes")?.let { "$it min" }, decimal("km")?.let { "$it km" }).joinToString()
+    val amount = if (sets == null) each else if (each.isEmpty()) tr("$sets Sätze", "$sets sets") else "$sets × $each"
+    return (amount + (decimal("weight")?.let { " @ $it kg" } ?: "")).trim()
+}
+
+/** Gewicht oder Strecke: 60, 62,5, auf Englisch 62.5. Ohne Tausenderpunkt, den das Eingabefeld nicht lesen könnte. */
+private fun decimalText(v: Double): String = NumberFormat.getInstance(Language.current.locale).apply { isGroupingUsed = false }.format(v)
 
 /** 100.0 aus dem Dialog ist dasselbe wie 100 aus der Datenbank. */
 private fun same(a: Any, b: Any) = if (a is Number && b is Number) a.toDouble() == b.toDouble() else a.toString() == b.toString()
@@ -1290,38 +1291,94 @@ internal fun upsert(kind: String, item: JSONObject, fields: JSONObject): JSONObj
     return updated ?: Store.add(kind, fields)
 }
 
+private fun amountLabel(key: String) = when (key) {
+    "sets" -> tr("Sätze", "Sets")
+    "reps" -> tr("Wdh.", "Reps")
+    "weight" -> "kg"
+    "seconds" -> tr("Sekunden", "Seconds")
+    "minutes" -> tr("Minuten", "Minutes")
+    else -> key
+}
+
 @Composable
 private fun FitnessDialog(item: JSONObject, onDismiss: () -> Unit) {
-    var exercise by remember { mutableStateOf(item.optString("exercise").ifBlank { Store.EXERCISES[0] }) }
+    watch("exercises") // eigene Übungen kann auch der Agent ändern
+    val before = item.optString("exercise")
+    var exercise by remember { mutableStateOf(before.ifBlank { Store.exercises().first { it.id == 0 }.name }) }
     var menu by remember { mutableStateOf(false) }
+    var defining by remember { mutableStateOf<Exercise?>(null) }
     var day by remember { mutableStateOf(item.optString("day").ifBlank { Store.DAYS[0] }) }
-    var sets by remember { mutableStateOf(if (item.has("id")) intText(item, "sets") else "3") }
-    var reps by remember { mutableStateOf(if (item.has("id")) intText(item, "reps") else "10") }
-    var weight by remember { mutableStateOf(item.optDouble("weight").takeIf { !it.isNaN() }?.let(::kgText).orEmpty()) }
-    val kg = number(weight, min = -100_000.0) // negativ: Übungen mit Unterstützung
-    val setsOk = sets.isBlank() || sets.toIntOrNull() != null
-    val repsOk = reps.isBlank() || reps.toIntOrNull() != null
-    val weightOk = weight.isBlank() || kg != null
-    EditDialog(if (item.has("id")) tr("Übung bearbeiten", "Edit exercise") else tr("Übung hinzufügen", "Add exercise"), setsOk && repsOk && weightOk, onDismiss, {
-        upsert("fitness", item, JSONObject().put("plan", item.getInt("plan")).put("exercise", exercise).put("day", day)
-            .put("sets", sets.toIntOrNull() ?: JSONObject.NULL).put("reps", reps.toIntOrNull() ?: JSONObject.NULL)
-            .put("weight", kg ?: JSONObject.NULL))
+    val values = remember {
+        mutableStateMapOf<String, String>().apply {
+            for (k in Store.AMOUNTS) put(k, if (k == "weight" || k == "km") item.optDouble(k).takeIf { !it.isNaN() }?.let(::decimalText).orEmpty() else intText(item, k))
+            if (!item.has("id")) { put("sets", "3"); put("reps", "10") }
+        }
+    }
+    val known = Store.exercise(exercise)
+    val needs = known?.needs ?: FREE
+    // Was schon eingetragen ist, bleibt sichtbar, auch wenn die Übung es nicht (mehr) braucht
+    val shown = Store.AMOUNTS.filter { it in needs || exercise == before && item.has(it) }
+    fun value(key: String): Number? = values.getValue(key).let { t ->
+        when (key) {
+            "weight" -> number(t, min = -100_000.0) // negativ: Übungen mit Unterstützung
+            "km" -> number(t)
+            else -> t.trim().toIntOrNull()?.takeIf { it >= 0 }
+        }
+    }
+    fun ok(key: String) = values.getValue(key).isBlank() || value(key) != null
+    EditDialog(if (item.has("id")) tr("Übung bearbeiten", "Edit exercise") else tr("Übung hinzufügen", "Add exercise"), shown.all(::ok), onDismiss, {
+        val fields = JSONObject().put("plan", item.getInt("plan")).put("exercise", exercise).put("day", day)
+        for (k in Store.AMOUNTS) fields.put(k, value(k).takeIf { _ -> k in shown } ?: JSONObject.NULL)
+        upsert("fitness", item, fields)
     }) {
-        Box {
-            OutlinedButton({ menu = true }) { Text(exercise); Icon(Icons.Default.ArrowDropDown, tr("Übung wählen", "Choose exercise")) }
-            DropdownMenu(menu, { menu = false }) {
-                Store.EXERCISES.forEach { DropdownMenuItem({ Text(it) }, { exercise = it; menu = false }) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f, fill = false)) {
+                OutlinedButton({ menu = true }) { Text(exercise, Modifier.weight(1f, fill = false)); Icon(Icons.Default.ArrowDropDown, tr("Übung wählen", "Choose exercise")) }
+                DropdownMenu(menu, { menu = false }) {
+                    DropdownMenuItem({ Text(tr("Neue Übung", "New exercise")) }, { menu = false; defining = Exercise("", FREE) }, leadingIcon = { Icon(Icons.Default.Add, null) })
+                    HorizontalDivider()
+                    Store.exercises().forEach { DropdownMenuItem({ Text(it.name) }, { exercise = it.name; menu = false }) }
+                }
             }
+            // Auch für freie Namen aus älteren Versionen: So wird eine eigene Übung daraus
+            if (known?.id != 0) IconButton({ defining = known ?: Exercise(exercise, FREE) }) { Icon(Icons.Default.Edit, tr("Übung anpassen", "Customise exercise")) }
         }
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Store.DAYS.forEach { FilterChip(day == it, { day = it }, { Text(dayName(it)) }) }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val num = KeyboardOptions(keyboardType = KeyboardType.Number)
-            OutlinedTextField(sets, { sets = it }, Modifier.weight(1f), label = { Text(tr("Sätze", "Sets")) }, isError = !setsOk, keyboardOptions = num, singleLine = true)
-            OutlinedTextField(reps, { reps = it }, Modifier.weight(1f), label = { Text(tr("Wdh.", "Reps")) }, isError = !repsOk, keyboardOptions = num, singleLine = true)
-            OutlinedTextField(weight, { weight = it }, Modifier.weight(1f), label = { Text("kg") }, isError = !weightOk, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
+        shown.chunked(3).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { k ->
+                    OutlinedTextField(values.getValue(k), { values[k] = it }, Modifier.weight(1f), label = { Text(amountLabel(k), maxLines = 1) }, isError = !ok(k), singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = if (k == "weight" || k == "km") KeyboardType.Decimal else KeyboardType.Number))
+                }
+            }
         }
+    }
+    defining?.let { e -> ExerciseDialog(e, { defining = null }) { exercise = it } }
+}
+
+/** Was eine Übung braucht, solange niemand etwas anderes festgelegt hat. */
+private val FREE = listOf("sets", "reps", "weight")
+
+/** Eigene Übung anlegen oder ändern: Name und welche Felder sie im Plan hat. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ExerciseDialog(e: Exercise, onDismiss: () -> Unit, onSaved: (String) -> Unit) {
+    var name by remember { mutableStateOf(e.name) }
+    var needs by remember { mutableStateOf(e.needs) }
+    val taken = Store.exercise(name).let { it != null && (it.id == 0 || it.id != e.id) }
+    EditDialog(if (e.id == 0) tr("Neue Übung", "New exercise") else tr("Übung anpassen", "Customise exercise"), name.isNotBlank() && !taken, onDismiss, {
+        val before = if (e.id == 0) JSONObject() else JSONObject().put("id", e.id).put("name", e.name).put("needs", JSONArray(e.needs))
+        upsert("exercises", before, JSONObject().put("name", name.trim()).put("needs", JSONArray(Store.AMOUNTS.filter { it in needs })))
+        onSaved(name.trim())
+    }) {
+        OutlinedTextField(name, { name = it.take(200) }, label = { Text("Name") }, singleLine = true, isError = taken, supportingText = if (taken) ({ Text(tr("Diese Übung gibt es schon", "This exercise already exists")) }) else null)
+        Text(tr("Das trägst du bei ihr ein:", "What you enter for it:"))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Store.AMOUNTS.forEach { k -> FilterChip(k in needs, { needs = if (k in needs) needs - k else needs + k }, { Text(amountLabel(k)) }) }
+        }
+        if (e.id != 0) TextButton({ onDismiss(); delete(tr("Übung gelöscht", "Exercise deleted")) { Store.remove("exercises", e.id) } }) { Text(tr("Übung löschen", "Delete exercise")) }
     }
 }
 
