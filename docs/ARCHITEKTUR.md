@@ -114,7 +114,7 @@ CREATE TABLE IF NOT EXISTS items (
 | `remove(kind, id)` | Löscht. `true`, wenn etwas gelöscht wurde. Eine Einkaufsliste wird in einer Transaktion samt Inhalt gelöscht. |
 | `removeAll(kind, ids)` | Mehrere auf einmal: eine Transaktion und eine Änderungsmeldung. |
 | `record(into) { … }` | Hängt jede Änderung im Block als `Change` (JSON vorher/nachher) an `into` an. |
-| `export()` / `replaceAll(items)` | Alle Einträge für ein Backup lesen bzw. ersetzen, mit denselben IDs, in einer Transaktion. Unbrauchbare lässt `replaceAll` weg und zählt sie. „Alle Einträge löschen“ im Backup-Dialog ruft `replaceAll` mit einer leeren Liste auf. |
+| `export()` / `replaceAll(items)` | Alle Einträge für ein Backup lesen bzw. ersetzen, mit denselben IDs, in einer Transaktion. Unbrauchbare lässt `replaceAll` weg und zählt sie; die früheren Fitness-Listen lässt es weg, ohne sie zu zählen. „Alle Einträge löschen“ im Backup-Dialog ruft `replaceAll` mit einer leeren Liste auf. |
 | `undo(changes)` | Nimmt sie rückwärts zurück, mit denselben IDs. Was seither erneut geändert wurde, bleibt; dann `false`. |
 
 Jede erfolgreiche Änderung erhöht `version`. Danach läuft `onChange(kind)` (Erinnerungen neu planen, Widget auffrischen). Ungültige Eingaben lösen eine `IllegalArgumentException` aus und ändern nichts.
@@ -463,10 +463,10 @@ Keine Speicher- oder Foto-Berechtigung: `MediaStore.Downloads` und der Foto-Pick
 | `StoreTest.undoRestoresEverythingButLaterChanges` | Rückgängig samt Listen mit Inhalt, spätere Änderungen des Nutzers bleiben |
 | `StoreTest.manyAreDeletedWithOneChangeAndCanBeRestored` | `removeAll` meldet eine Änderung, Rückgängig holt alles zurück |
 | `StoreTest.widgetShowsTheDay` | Zeilen des Widgets |
-| `StoreTest.toolDefinitionsAreValidJson` | `TOOLS` ist gültiges JSON mit 9 Funktionen, Objekte haben `properties` |
+| `StoreTest.toolDefinitionsAreValidJson` | `TOOLS` ist gültiges JSON mit 8 Funktionen, Objekte haben `properties` |
 | `AgentToolsTest.oneAlarmAlwaysWaitsForTheNextReminder` | Der eine Alarm steht auf der nächsten Erinnerung, auch bei Serien, Aufgaben, nach Erledigen, Löschen und Zurückholen |
 | `AgentToolsTest.missedRemindersComeExactlyOnce` | Verpasstes kommt nach dem Neustart genau einmal, beim Anlegen schon Vergangenes nicht |
-| `AgentToolsTest.remindersCanBeTickedOffOrPostponed` | Knöpfe in Erinnerungen, auch bei Serien, nach Abhaken in der App und nach dem Löschen |
+| `AgentToolsTest.remindersCanBeTickedOffOrPostponed` | Knöpfe in Erinnerungen, auch bei Serien, nach Abhaken in der App und nach dem Löschen. Schlägt zwischen 0 und 1 Uhr fehl: Der Test spult eine Stunde vor und landet dann am Vortag |
 | `AgentToolsTest.aBackupBringsEverythingButTheKeysToANewPhone` | Backup ohne API-Keys, neuere Chats bleiben, kaputte Dateien ändern nichts |
 | `AgentToolsTest.aClockSetBackDoesNotSilenceReminders` | Nach Korrektur einer falschen Uhr kommen Erinnerungen wieder |
 | `AgentToolsTest.travellingEastDoesNotSwallowReminders` | Nach einem Zeitzonenwechsel fällt keine Erinnerung aus |

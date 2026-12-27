@@ -1,6 +1,6 @@
 # Bedienung
 
-Diese Anleitung beschreibt die App aus Nutzersicht: Einrichtung, die sieben Tabs und die Benachrichtigungen.
+Diese Anleitung beschreibt die App aus Nutzersicht: Einrichtung, die sechs Tabs und die Benachrichtigungen.
 
 ## Inhalt
 
@@ -371,7 +371,7 @@ Der Agent speichert Dateien über das Tool `create_file` im öffentlichen Ordner
 - Einträge, Chatverlauf und Einstellungen liegen ausschließlich im privaten Speicher der App. Details in [ARCHITEKTUR.md](ARCHITEKTUR.md#datenhaltung).
 - **Kein Sync** zwischen Geräten. Ist die Android-Datensicherung (Google One/Gerätesicherung) aktiv, werden Listen, Termine und Notizen dort üblicherweise mitgesichert. **Einstellungen nicht,** weil darin die API-Keys stehen: Auf einem neuen Handy trägst du die KI-Schnittstellen neu ein. **Chats und Sprachmodelle auch nicht:** Android sichert höchstens 25 MB je App, mit vielen Fotos in Chats würde sonst gar nichts mehr gesichert. Auf ein neues Handy nimmst du Chats mit einem Backup aus der App mit (siehe unten).
 - **Backup speichern:** **⚙ → Backup → Backup speichern**, dann den Ort wählen, z. B. Download oder deine Cloud. Die ZIP-Datei enthält alle Einträge, Chats samt Bildern und Einstellungen. **Nicht dabei** sind API-Keys, die geladenen Sprachmodelle, die Wahl des Sprachmodells und die Sprache der App. Die Datei ist nicht verschlüsselt, heb sie also sicher auf.
-- **Backup einlesen:** **⚙ → Backup → Backup einlesen**. Die App zeigt zuerst, von wann das Backup ist und was darin steckt.
+- **Backup einlesen:** **⚙ → Backup → Backup einlesen**. Die App zeigt zuerst, von wann das Backup ist und was darin steckt. Training, Ernährung und Gewicht aus Backups bis Version 1.8 kommen nicht mit, die gibt es nur noch in [Tellfit](https://github.com/mogeldev/tellfit).
   - Einträge und Einstellungen werden **ersetzt**. Direkt danach lassen sich die Einträge mit **Rückgängig** zurückholen, die Einstellungen nicht.
   - Chats kommen dazu. Gibt es einen Chat schon, bleibt der neuere Stand.
   - KI-Schnittstellen kommen ohne API-Key zurück: Trag ihn unter **⚙ → KI-Schnittstellen** wieder ein. Schnittstellen, die auf dem Handy schon eingerichtet sind, behalten ihren Key.
