@@ -4,6 +4,8 @@
 
 # Tellday
 
+[![Build Status](https://github.com/mogeldev/tellday/actions/workflows/build.yml/badge.svg)](https://github.com/mogeldev/tellday/actions/workflows/build.yml)
+
 **Sag deinem Tag, was ansteht.**
 
 Planer für Android mit eingebautem KI-Assistenten.<br>
